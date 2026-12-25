@@ -345,7 +345,6 @@
 
   function renderAllOffsetPickers() {
     renderOffsetChips('sched-notify-chips', state.schedNotifyOffsets, SCHED_OFFSET_PRESETS, 'sched');
-    renderOffsetChips('feed-notify-chips', state.feedNotifyOffsets, DAILY_OFFSET_PRESETS, 'feed');
     renderOffsetChips('rem-notify-chips', state.remNotifyOffsets, DAILY_OFFSET_PRESETS, 'rem');
   }
 
@@ -2152,11 +2151,6 @@
   // ==========================================================================
   function syncSettingsForms() {
     if (!state.data) return;
-    const s = state.data.settings;
-    $('set-feed-enabled').checked = Boolean(s.feedReminderEnabled);
-    $('set-feed-label').value = s.feedReminderLabel || 'tomar leche';
-    $('set-feed-hours').value = s.feedReminderHours || 3;
-    state.feedNotifyOffsets = normalizeOffsets(s.feedNotifyOffsets, [60, 30, 0]);
     renderAllOffsetPickers();
   }
 
@@ -2745,9 +2739,6 @@
     $('btn-add-sched-offset').addEventListener('click', () =>
       addCustomOffset('sched-custom-val', 'sched-custom-unit', 'schedNotifyOffsets')
     );
-    $('btn-add-feed-offset').addEventListener('click', () =>
-      addCustomOffset('feed-custom-val', 'feed-custom-unit', 'feedNotifyOffsets')
-    );
     $('btn-add-rem-offset').addEventListener('click', () =>
       addCustomOffset('rem-custom-val', 'rem-custom-unit', 'remNotifyOffsets')
     );
@@ -2870,23 +2861,7 @@
       renderHistory();
     });
 
-    // Recordatorios
-    $('feeding-reminder-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      state.data.settings.feedReminderEnabled = $('set-feed-enabled').checked;
-      state.data.settings.feedReminderLabel = $('set-feed-label').value;
-      state.data.settings.feedReminderHours = Number($('set-feed-hours').value) || 3;
-      state.data.settings.feedNotifyOffsets = normalizeOffsets(state.feedNotifyOffsets, [60, 30, 0]);
-      state.data.settings.alertWindowMinutes = state.data.settings.feedNotifyOffsets[0] || 60;
-      try {
-        await updateSettings(state.data.settings);
-        renderLiveAlerts();
-        showToast(`Avisos guardados: ${formatOffsetsSummary(state.data.settings.feedNotifyOffsets)}`);
-      } catch (err) {
-        showToast(err.message);
-      }
-    });
-
+    // Recordatorios diarios fijos
     $('fixed-reminder-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const title = $('rem-title').value.trim();

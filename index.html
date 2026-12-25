@@ -2,374 +2,335 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cuidado Bebé — Bitácora y Alertas</title>
-  <meta name="theme-color" content="#2563EB" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Elian — Bitácora de Cuidado</title>
+  <meta name="theme-color" content="#1657C9" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <!-- ====================================================================
-       PANTALLA DE LOGIN / REGISTRO
+       INICIO DE SESIÓN (SOLO USUARIOS AUTORIZADOS POR ADMINISTRADOR)
        ==================================================================== -->
   <section id="auth-screen" class="auth-screen">
-    <div class="auth-bg-orb orb-1"></div>
-    <div class="auth-bg-orb orb-2"></div>
-
     <div class="auth-card">
-      <div class="auth-brand">
-        <div class="brand-logo" aria-hidden="true">
-          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 12h.01" />
-            <path d="M15 12h.01" />
-            <path d="M10 16c.5.4 1.2.7 2 .7s1.5-.3 2-.7" />
-            <path d="M19 6.3a9 9 0 0 1 1.8 3.9 2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1" />
-          </svg>
-        </div>
-        <h1>Cuidado Bebé</h1>
-        <p>Seguimiento diario, indicaciones médicas y alertas en tiempo real</p>
-      </div>
-
-      <div class="auth-tabs" role="tablist">
-        <button id="tab-login-btn" class="auth-tab active" type="button" role="tab" aria-selected="true">Iniciar sesión</button>
-        <button id="tab-register-btn" class="auth-tab" type="button" role="tab" aria-selected="false">Crear cuenta</button>
+      <div class="auth-header">
+        <div class="auth-kicker">Bitácora compartida</div>
+        <h1>Elian</h1>
+        <p>Acceso exclusivo para cuidadores registrados</p>
       </div>
 
       <div id="auth-error" class="auth-error hidden" role="alert"></div>
 
-      <!-- Formulario Login -->
       <form id="login-form">
         <div class="field">
-          <label for="login-email">Correo o usuario</label>
-          <input id="login-email" class="input" type="text" placeholder="ejemplo@correo.com" autocomplete="username" required />
+          <label for="login-username">Usuario</label>
+          <input id="login-username" class="input" type="text" placeholder="Ingresa tu usuario" autocomplete="username" autocapitalize="none" required />
         </div>
         <div class="field">
           <label for="login-password">Contraseña</label>
-          <input id="login-password" class="input" type="password" placeholder="Tu contraseña" autocomplete="current-password" required />
+          <input id="login-password" class="input" type="password" placeholder="Ingresa tu contraseña" autocomplete="current-password" required />
         </div>
-        <button class="btn btn-primary btn-block" type="submit">Entrar a la bitácora</button>
+        <button class="btn btn-primary btn-block" type="submit">Ingresar</button>
       </form>
 
-      <!-- Formulario Registro -->
-      <form id="register-form" class="hidden">
-        <div class="field-row">
-          <div class="field">
-            <label for="reg-name">Tu nombre (cuidador)</label>
-            <input id="reg-name" class="input" type="text" placeholder="Ej. Mamá / Papá" required />
-          </div>
-          <div class="field">
-            <label for="reg-baby">Nombre del bebé</label>
-            <input id="reg-baby" class="input" type="text" placeholder="Ej. Mateo" required />
-          </div>
-        </div>
-        <div class="field">
-          <label for="reg-email">Correo o usuario</label>
-          <input id="reg-email" class="input" type="text" placeholder="ejemplo@correo.com" autocomplete="username" required />
-        </div>
-        <div class="field-row">
-          <div class="field">
-            <label for="reg-password">Contraseña</label>
-            <input id="reg-password" class="input" type="password" placeholder="Mín. 4 caracteres" minlength="4" required />
-          </div>
-          <div class="field">
-            <label for="reg-dob">Nacimiento (opcional)</label>
-            <input id="reg-dob" class="input" type="date" />
-          </div>
-        </div>
-        <button class="btn btn-primary btn-block" type="submit">Crear cuenta y comenzar</button>
-      </form>
-
-      <div class="auth-divider">o prueba de inmediato</div>
-
-      <div class="demo-box">
-        <p>¿Quieres ver alertas y ejemplos precargados al instante?</p>
-        <button id="demo-login-btn" class="btn btn-secondary btn-sm btn-block" type="button">
-          Entrar con cuenta demo (con alertas activas)
-        </button>
-      </div>
+      <p class="auth-footnote">
+        Las cuentas de cuidadores son creadas y gestionadas únicamente por el administrador.
+      </p>
     </div>
   </section>
 
   <!-- ====================================================================
-       APLICACIÓN PRINCIPAL
+       APLICACIÓN PRINCIPAL — BITÁCORA COMPARTIDA DE ELIAN
        ==================================================================== -->
   <main id="app-screen" class="app-shell hidden">
-    <!-- Barra superior -->
     <header class="topbar">
-      <div class="topbar-left">
-        <div class="topbar-avatar" aria-hidden="true">👶</div>
-        <div class="topbar-title">
-          <h2>
-            <span id="header-baby-name">Mi Bebé</span>
-            <span id="header-baby-age" class="baby-pill">Recién nacido</span>
-          </h2>
-          <div class="topbar-sub">
-            Sesión de <strong id="header-user-name">Cuidador</strong> · <span id="header-today-date">Hoy</span>
-          </div>
+      <div class="topbar-brand">
+        <div class="topbar-title-row">
+          <h1>Elian</h1>
+          <span id="header-role-tag" class="role-tag">Cuidador</span>
+        </div>
+        <div class="topbar-sub">
+          <span id="header-user-name">Usuario</span> · <span id="header-today-date">Hoy</span>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <button id="btn-open-alerts" class="icon-btn" type="button" title="Ver alertas de eventos">
-          🔔
-          <span id="alerts-badge" class="badge-dot hidden">0</span>
+        <button id="btn-open-alerts" class="header-pill" type="button">
+          Alertas
+          <span id="alerts-badge" class="alert-count-badge hidden">0</span>
         </button>
-        <button id="btn-toggle-theme" class="icon-btn" type="button" title="Cambiar modo día / noche azul">
-          🌙
-        </button>
-        <button id="btn-logout" class="btn btn-ghost btn-sm" type="button">Salir</button>
+        <button id="btn-toggle-theme" class="header-pill" type="button">Noche</button>
+        <button id="btn-logout" class="header-pill" type="button">Salir</button>
       </div>
     </header>
 
-    <!-- Panel de Alertas en Vivo -->
-    <section id="live-alerts-panel" class="alerts-panel" aria-live="polite">
-      <div class="alerts-panel-header">
-        <h3>🔔 Alertas y próximos eventos</h3>
-        <span id="live-clock" class="live-clock">--:--</span>
-      </div>
-      <div id="live-alerts-list" class="alerts-list"></div>
-    </section>
+    <div class="content-area">
+      <!-- Panel de Alertas en Vivo -->
+      <section id="live-alerts-panel" class="alerts-banner" aria-live="polite">
+        <div class="alerts-banner-top">
+          <h2>Próximos eventos y alertas</h2>
+          <span id="live-clock" class="live-clock num">--:--</span>
+        </div>
+        <div id="live-alerts-list" class="alerts-stack"></div>
+      </section>
 
-    <!-- Navegación principal -->
-    <nav class="nav-tabs" aria-label="Secciones">
-      <button class="nav-tab active" data-tab="dashboard" type="button">🏠 Inicio</button>
-      <button class="nav-tab" data-tab="schedules" type="button">💊 Indicaciones</button>
-      <button class="nav-tab" data-tab="history" type="button">📋 Historial</button>
-      <button class="nav-tab" data-tab="settings" type="button">⏰ Recordatorios</button>
-    </nav>
-
-    <!-- ================================================================
-         TAB 1: INICIO (REGISTRO RÁPIDO + RUTINA DIARIA)
-         ================================================================ -->
-    <section id="tab-dashboard" class="tab-panel">
-      <!-- KPIs del día -->
-      <div class="kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-label">Alimentación hoy</div>
-          <div id="kpi-feedings" class="kpi-value">0</div>
-          <div id="kpi-feedings-sub" class="kpi-sub">Sin tomas aún</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Pañales hoy</div>
-          <div id="kpi-diapers" class="kpi-value">0</div>
-          <div id="kpi-diapers-sub" class="kpi-sub">0 pipí · 0 caca</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Baño y Aseo</div>
-          <div id="kpi-routine" class="kpi-value">0 / 2</div>
-          <div id="kpi-routine-sub" class="kpi-sub">Pendientes hoy</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Indicaciones hoy</div>
-          <div id="kpi-meds" class="kpi-value">0 / 0</div>
-          <div id="kpi-meds-sub" class="kpi-sub">Sin indicaciones</div>
-        </div>
-      </div>
-
-      <!-- Registro rápido -->
-      <div class="card">
-        <div class="card-header">
-          <h3>⚡ Registro rápido y dinámico</h3>
-          <span style="font-size: 0.82rem; color: var(--text-secondary);">Toma la hora actual o cámbiala fácil</span>
-        </div>
-        <div class="quick-actions-grid">
-          <button class="quick-btn" data-quick="feeding" type="button">
-            <div class="quick-icon">🍼</div>
-            <strong>Comió / Leche</strong>
-            <span>Pecho, fórmula, papilla + chanchos/peos</span>
-          </button>
-          <button class="quick-btn teal" data-quick="diaper" type="button">
-            <div class="quick-icon">🧷</div>
-            <strong>Pipí / Caca</strong>
-            <span>Cambio de pañal en 1 toque</span>
-          </button>
-          <button class="quick-btn indigo" data-quick="gas" type="button">
-            <div class="quick-icon">💨</div>
-            <strong>Chanchos / Peos</strong>
-            <span>Eructos o gases después de comer</span>
-          </button>
-          <button class="quick-btn cyan" data-quick="new-schedule" type="button">
-            <div class="quick-icon">💊</div>
-            <strong>Nueva Indicación</strong>
-            <span>Pastillas cada X horas calculadas</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Rutina diaria: Baño diario y Aseo diario -->
-      <div class="card">
-        <div class="card-header">
-          <h3>🛁 Rutina diaria de hoy</h3>
-          <span id="routine-date-label" style="font-size: 0.82rem; color: var(--text-secondary);"></span>
-        </div>
-        <div id="routine-grid" class="routine-grid"></div>
-      </div>
-
-      <!-- Resumen de próximas tomas de indicaciones hoy -->
-      <div class="card">
-        <div class="card-header">
-          <h3>💊 Indicaciones programadas hoy</h3>
-          <button id="btn-goto-schedules" class="btn btn-secondary btn-sm" type="button">Ver todas / Agregar</button>
-        </div>
-        <div id="dashboard-doses-list" class="doses-grid"></div>
-      </div>
-
-      <!-- Últimos registros de hoy -->
-      <div class="card">
-        <div class="card-header">
-          <h3>🕒 Actividad reciente de hoy</h3>
-          <button id="btn-goto-history" class="btn btn-ghost btn-sm" type="button">Ver historial completo</button>
-        </div>
-        <div id="dashboard-recent-list" class="timeline"></div>
-      </div>
-    </section>
-
-    <!-- ================================================================
-         TAB 2: INDICACIONES MÉDICAS Y HORARIOS CALCULADOS
-         ================================================================ -->
-    <section id="tab-schedules" class="tab-panel hidden">
-      <div class="card">
-        <div class="card-header">
-          <h3>➕ Agregar nueva indicación o medicamento</h3>
-          <span style="font-size: 0.82rem; color: var(--text-secondary);">Ej: Pastilla cada 4 horas empezando a las 03:00</span>
+      <!-- ================================================================
+           TAB 1: INICIO (REGISTRO RÁPIDO + RUTINA DIARIA)
+           ================================================================ -->
+      <section id="tab-dashboard" class="tab-panel">
+        <div class="kpi-strip">
+          <div class="kpi-tile">
+            <div class="kpi-label">Tomas</div>
+            <div id="kpi-feedings" class="kpi-value num">0</div>
+            <div id="kpi-feedings-sub" class="kpi-sub">Sin tomas</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">Pañales</div>
+            <div id="kpi-diapers" class="kpi-value num">0</div>
+            <div id="kpi-diapers-sub" class="kpi-sub">0 pipí · 0 caca</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">Rutina</div>
+            <div id="kpi-routine" class="kpi-value num">0 / 2</div>
+            <div id="kpi-routine-sub" class="kpi-sub">Pendiente</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">Dosis</div>
+            <div id="kpi-meds" class="kpi-value num">0 / 0</div>
+            <div id="kpi-meds-sub" class="kpi-sub">Sin dosis</div>
+          </div>
         </div>
 
-        <form id="schedule-form">
-          <div class="field-row">
+        <div class="card">
+          <div class="card-head">
+            <h2>Registro rápido</h2>
+            <span class="card-meta">Hora actual o editable</span>
+          </div>
+          <div class="quick-grid">
+            <button class="action-tile" data-quick="feeding" type="button">
+              <strong>Comió / Leche</strong>
+              <span>Fórmula, pecho, papilla, chanchos y peos</span>
+            </button>
+            <button class="action-tile cat-diaper" data-quick="diaper" type="button">
+              <strong>Pipí / Caca</strong>
+              <span>Cambio de pañal</span>
+            </button>
+            <button class="action-tile cat-gas" data-quick="gas" type="button">
+              <strong>Chanchos / Peos</strong>
+              <span>Eructos o gases después de comer</span>
+            </button>
+            <button class="action-tile cat-med" data-quick="new-schedule" type="button">
+              <strong>Nueva indicación</strong>
+              <span>Pastillas o cuidados cada X horas</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Rutina diaria</h2>
+            <span id="routine-date-label" class="card-meta"></span>
+          </div>
+          <div id="routine-grid" class="routine-stack"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Indicaciones de hoy</h2>
+            <button id="btn-goto-schedules" class="btn btn-secondary btn-xs" type="button">Ver todas</button>
+          </div>
+          <div id="dashboard-doses-list" class="doses-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Actividad reciente de hoy</h2>
+            <button id="btn-goto-history" class="btn btn-ghost btn-xs" type="button">Historial</button>
+          </div>
+          <div id="dashboard-recent-list" class="timeline"></div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           TAB 2: INDICACIONES MÉDICAS Y CÁLCULO DE TOMAS
+           ================================================================ -->
+      <section id="tab-schedules" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-head">
+            <h2>Nueva indicación</h2>
+            <span class="card-meta">Cálculo automático de horarios</span>
+          </div>
+
+          <form id="schedule-form">
             <div class="field">
-              <label for="sched-name">Nombre de la indicación</label>
+              <label for="sched-name">Indicación o medicamento</label>
               <input id="sched-name" class="input" type="text" placeholder="Ej. Pastilla Paracetamol, Gotas, Fórmula" required />
             </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="sched-category">Tipo</label>
+                <select id="sched-category" class="input">
+                  <option value="medication">Pastilla / Medicamento</option>
+                  <option value="feeding">Leche / Fórmula programada</option>
+                  <option value="care">Cuidado especial</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="sched-dosage">Dosis (opcional)</label>
+                <input id="sched-dosage" class="input" type="text" placeholder="Ej. 1/2 pastilla, 120 ml" />
+              </div>
+            </div>
+
             <div class="field">
-              <label for="sched-category">Tipo</label>
-              <select id="sched-category" class="input">
-                <option value="medication">💊 Pastilla / Medicamento</option>
-                <option value="feeding">🍼 Leche / Fórmula programada</option>
-                <option value="care">🩺 Cuidado / Indicación especial</option>
-              </select>
+              <label for="sched-interval">Frecuencia (cada cuántas horas)</label>
+              <input id="sched-interval" class="input num" type="number" min="0.5" max="72" step="0.5" value="4" required />
+              <div class="chip-group" id="interval-presets" style="margin-top:8px;">
+                <button type="button" class="chip" data-hours="2">2 h</button>
+                <button type="button" class="chip" data-hours="3">3 h</button>
+                <button type="button" class="chip selected" data-hours="4">4 h</button>
+                <button type="button" class="chip" data-hours="6">6 h</button>
+                <button type="button" class="chip" data-hours="8">8 h</button>
+                <button type="button" class="chip" data-hours="12">12 h</button>
+                <button type="button" class="chip" data-hours="24">24 h</button>
+              </div>
             </div>
-          </div>
 
-          <div class="field-row">
+            <div class="field-row">
+              <div class="field">
+                <label for="sched-start-date">Fecha de inicio</label>
+                <input id="sched-start-date" class="input num" type="date" required />
+              </div>
+              <div class="field">
+                <label for="sched-start-time">Hora de inicio</label>
+                <input id="sched-start-time" class="input num" type="time" value="03:00" required />
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="sched-duration-mode">Duración por</label>
+                <select id="sched-duration-mode" class="input">
+                  <option value="days">Cantidad de días</option>
+                  <option value="count">Cantidad de tomas</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="sched-duration-value" id="sched-duration-label">Cantidad de días</label>
+                <input id="sched-duration-value" class="input num" type="number" min="1" max="60" value="1" required />
+              </div>
+            </div>
+
             <div class="field">
-              <label for="sched-dosage">Dosis o detalle (opcional)</label>
-              <input id="sched-dosage" class="input" type="text" placeholder="Ej. 1/2 pastilla, 5 gotas, 120 ml" />
+              <label for="sched-notes">Notas médicas (opcional)</label>
+              <input id="sched-notes" class="input" type="text" placeholder="Ej. Dar después de la leche" />
             </div>
-            <div class="field">
-              <label for="sched-interval">Cada cuántas horas</label>
-              <input id="sched-interval" class="input" type="number" min="0.5" max="72" step="0.5" value="4" required />
+
+            <div class="preview-box">
+              <h4>Horarios calculados</h4>
+              <div id="sched-preview-times" class="preview-times num"></div>
             </div>
-          </div>
 
-          <div class="field">
-            <label>Frecuencia rápida</label>
-            <div class="chip-group" id="interval-presets">
-              <button type="button" class="chip" data-hours="2">Cada 2 h</button>
-              <button type="button" class="chip" data-hours="3">Cada 3 h</button>
-              <button type="button" class="chip selected" data-hours="4">Cada 4 h</button>
-              <button type="button" class="chip" data-hours="6">Cada 6 h</button>
-              <button type="button" class="chip" data-hours="8">Cada 8 h</button>
-              <button type="button" class="chip" data-hours="12">Cada 12 h</button>
-              <button type="button" class="chip" data-hours="24">Cada 24 h</button>
-            </div>
-          </div>
-
-          <div class="field-row">
-            <div class="field">
-              <label for="sched-start-date">Fecha de inicio</label>
-              <input id="sched-start-date" class="input" type="date" required />
-            </div>
-            <div class="field">
-              <label for="sched-start-time">Hora de inicio</label>
-              <input id="sched-start-time" class="input" type="time" value="03:00" required />
-            </div>
-          </div>
-
-          <div class="field-row">
-            <div class="field">
-              <label for="sched-duration-mode">Calcular duración por</label>
-              <select id="sched-duration-mode" class="input">
-                <option value="days">Cantidad de días</option>
-                <option value="count">Cantidad exacta de tomas</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="sched-duration-value" id="sched-duration-label">Durante cuántos días</label>
-              <input id="sched-duration-value" class="input" type="number" min="1" max="60" value="2" required />
-            </div>
-          </div>
-
-          <div class="field">
-            <label for="sched-notes">Notas médicas / instrucciones (opcional)</label>
-            <input id="sched-notes" class="input" type="text" placeholder="Ej. Dar después de la leche, diluir en agua..." />
-          </div>
-
-          <div id="sched-preview-box" class="preview-box">
-            <h4>🗓️ Vista previa de horarios calculados</h4>
-            <div id="sched-preview-times" class="preview-times"></div>
-          </div>
-
-          <button class="btn btn-primary" type="submit">Guardar indicación y calcular horarios</button>
-        </form>
-      </div>
-
-      <div id="schedules-list"></div>
-    </section>
-
-    <!-- ================================================================
-         TAB 3: HISTORIAL Y BITÁCORA POR FECHA
-         ================================================================ -->
-    <section id="tab-history" class="tab-panel hidden">
-      <div class="card">
-        <div class="card-header">
-          <h3>📋 Bitácora diaria</h3>
-          <div class="date-nav">
-            <button id="history-prev-day" class="btn btn-ghost btn-sm" type="button">◀ Anterior</button>
-            <input id="history-date" class="input" type="date" style="width: auto; padding: 7px 10px;" />
-            <button id="history-today" class="btn btn-secondary btn-sm" type="button">Hoy</button>
-            <button id="history-next-day" class="btn btn-ghost btn-sm" type="button">Siguiente ▶</button>
-          </div>
+            <button class="btn btn-primary btn-block" type="submit">Guardar indicación</button>
+          </form>
         </div>
 
-        <div class="chip-group" id="history-filters" style="margin-bottom: 16px;">
-          <button type="button" class="chip selected" data-filter="all">Todos</button>
-          <button type="button" class="chip" data-filter="feeding">🍼 Alimentación</button>
-          <button type="button" class="chip" data-filter="diaper">🧷 Pañal</button>
-          <button type="button" class="chip" data-filter="gas">💨 Chanchos / Peos</button>
-          <button type="button" class="chip" data-filter="routine">🛁 Baño / Aseo</button>
-          <button type="button" class="chip" data-filter="dose">💊 Indicaciones</button>
-        </div>
+        <div id="schedules-list"></div>
+      </section>
 
-        <div id="history-timeline" class="timeline"></div>
-      </div>
-    </section>
-
-    <!-- ================================================================
-         TAB 4: RECORDATORIOS, PERFIL Y RESPALDO
-         ================================================================ -->
-    <section id="tab-settings" class="tab-panel hidden">
-      <div class="settings-grid">
-        <!-- Recordatorio automático de próxima leche / fórmula -->
+      <!-- ================================================================
+           TAB 3: HISTORIAL POR FECHA
+           ================================================================ -->
+      <section id="tab-history" class="tab-panel hidden">
         <div class="card">
-          <div class="card-header">
-            <h3>🍼 Alerta automática de alimentación</h3>
+          <div class="card-head">
+            <h2>Historial de Elian</h2>
+            <button id="history-today" class="btn btn-secondary btn-xs" type="button">Ir a hoy</button>
           </div>
-          <p style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0;">
-            Calcula automáticamente cuándo le toca la próxima toma a partir de la última vez que comió y avisa antes de tiempo (ej. <em>"En 20 minutos debe tomar fórmula"</em>).
+
+          <div class="date-bar">
+            <button id="history-prev-day" class="btn btn-ghost btn-sm" type="button">Anterior</button>
+            <input id="history-date" class="input num" type="date" />
+            <button id="history-next-day" class="btn btn-ghost btn-sm" type="button">Siguiente</button>
+          </div>
+
+          <div class="chip-group" id="history-filters" style="margin-bottom:14px;">
+            <button type="button" class="chip selected" data-filter="all">Todos</button>
+            <button type="button" class="chip" data-filter="feeding">Alimentación</button>
+            <button type="button" class="chip" data-filter="diaper">Pañal</button>
+            <button type="button" class="chip" data-filter="gas">Chanchos / Peos</button>
+            <button type="button" class="chip" data-filter="routine">Baño / Aseo</button>
+            <button type="button" class="chip" data-filter="dose">Indicaciones</button>
+          </div>
+
+          <div id="history-timeline" class="timeline"></div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           TAB 4: AJUSTES, RECORDATORIOS Y USUARIOS (ADMIN)
+           ================================================================ -->
+      <section id="tab-settings" class="tab-panel hidden">
+        <!-- Panel de Administración de Usuarios (solo visible para Administrador) -->
+        <div id="admin-users-card" class="card hidden">
+          <div class="card-head">
+            <h2>Administración de usuarios</h2>
+            <span class="role-tag">Solo Admin</span>
+          </div>
+          <p style="font-size:0.84rem; color:var(--text-secondary); margin:0 0 14px;">
+            Todos los usuarios creados aquí comparten la misma bitácora y alertas de Elian.
           </p>
-          <form id="feeding-reminder-form">
-            <div class="field">
-              <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-                <input id="set-feed-enabled" type="checkbox" checked />
-                Activar alerta automática de próxima leche / fórmula
-              </label>
+
+          <div id="admin-users-list"></div>
+
+          <form id="admin-create-user-form" style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border-hairline);">
+            <div class="field-row">
+              <div class="field">
+                <label for="new-user-name">Nombre del cuidador</label>
+                <input id="new-user-name" class="input" type="text" placeholder="Ej. Mamá, Papá, Abuela" required />
+              </div>
+              <div class="field">
+                <label for="new-user-role">Rol</label>
+                <select id="new-user-role" class="input">
+                  <option value="caregiver">Cuidador</option>
+                  <option value="admin">Administrador</option>
+                </select>
+              </div>
             </div>
             <div class="field-row">
               <div class="field">
-                <label for="set-feed-label">Texto de la alerta</label>
+                <label for="new-user-username">Usuario de acceso</label>
+                <input id="new-user-username" class="input" type="text" placeholder="Ej. mama" autocapitalize="none" required />
+              </div>
+              <div class="field">
+                <label for="new-user-password">Contraseña</label>
+                <input id="new-user-password" class="input" type="password" placeholder="Mín. 4 caracteres" minlength="4" required />
+              </div>
+            </div>
+            <button class="btn btn-primary btn-block" type="submit">Crear usuario</button>
+          </form>
+        </div>
+
+        <!-- Alerta automática de próxima leche / fórmula -->
+        <div class="card">
+          <div class="card-head">
+            <h2>Alerta automática de alimentación</h2>
+          </div>
+          <p style="font-size:0.84rem; color:var(--text-secondary); margin:0 0 12px;">
+            Calcula la próxima toma de Elian desde el último registro y avisa antes de tiempo.
+          </p>
+          <form id="feeding-reminder-form">
+            <label class="checkbox-row">
+              <input id="set-feed-enabled" type="checkbox" checked />
+              Activar alerta automática de leche / fórmula
+            </label>
+            <div class="field-row" style="margin-top:8px;">
+              <div class="field">
+                <label for="set-feed-label">Tipo de aviso</label>
                 <select id="set-feed-label" class="input">
                   <option value="tomar leche">Tomar leche</option>
                   <option value="tomar fórmula">Tomar fórmula</option>
@@ -379,27 +340,24 @@
               </div>
               <div class="field">
                 <label for="set-feed-hours">Cada cuántas horas</label>
-                <input id="set-feed-hours" class="input" type="number" min="1" max="12" step="0.5" value="3" />
+                <input id="set-feed-hours" class="input num" type="number" min="1" max="12" step="0.5" value="3" />
               </div>
             </div>
             <div class="field">
-              <label for="set-alert-window">Mostrar alertas con anticipación de (minutos)</label>
-              <input id="set-alert-window" class="input" type="number" min="5" max="180" step="5" value="60" />
+              <label for="set-alert-window">Anticipación de alertas (minutos)</label>
+              <input id="set-alert-window" class="input num" type="number" min="5" max="180" step="5" value="60" />
             </div>
-            <button class="btn btn-primary btn-sm" type="submit">Guardar alerta de alimentación</button>
+            <button class="btn btn-primary btn-block" type="submit">Guardar configuración</button>
           </form>
         </div>
 
         <!-- Recordatorios diarios con hora fija -->
         <div class="card">
-          <div class="card-header">
-            <h3>⏰ Recordatorios diarios fijos</h3>
+          <div class="card-head">
+            <h2>Recordatorios diarios fijos</h2>
           </div>
-          <p style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0;">
-            Agrega eventos diarios como <em>"Tomar fórmula"</em>, <em>"Almuerzo/Papilla"</em> o <em>"Baño diario"</em> a una hora fija.
-          </p>
           <div id="fixed-reminders-list"></div>
-          <form id="fixed-reminder-form" style="margin-top: 12px;">
+          <form id="fixed-reminder-form" style="margin-top:12px;">
             <div class="field-row">
               <div class="field">
                 <label for="rem-title">Evento</label>
@@ -407,99 +365,81 @@
               </div>
               <div class="field">
                 <label for="rem-time">Hora</label>
-                <input id="rem-time" class="input" type="time" required />
+                <input id="rem-time" class="input num" type="time" required />
               </div>
             </div>
-            <button class="btn btn-secondary btn-sm" type="submit">+ Agregar recordatorio diario</button>
+            <button class="btn btn-secondary btn-block" type="submit">Agregar recordatorio diario</button>
           </form>
         </div>
 
-        <!-- Perfil del bebé y cuidador -->
+        <!-- Notificaciones y respaldo compartido -->
         <div class="card">
-          <div class="card-header">
-            <h3>👶 Perfil del bebé y cuidador</h3>
+          <div class="card-head">
+            <h2>Notificaciones y respaldo</h2>
           </div>
-          <form id="profile-form">
-            <div class="field">
-              <label for="prof-baby-name">Nombre del bebé</label>
-              <input id="prof-baby-name" class="input" type="text" required />
-            </div>
-            <div class="field-row">
-              <div class="field">
-                <label for="prof-baby-dob">Fecha de nacimiento</label>
-                <input id="prof-baby-dob" class="input" type="date" />
-              </div>
-              <div class="field">
-                <label for="prof-user-name">Nombre del cuidador</label>
-                <input id="prof-user-name" class="input" type="text" required />
-              </div>
-            </div>
-            <button class="btn btn-primary btn-sm" type="submit">Actualizar perfil</button>
-          </form>
-        </div>
-
-        <!-- Notificaciones y Respaldo -->
-        <div class="card">
-          <div class="card-header">
-            <h3>🔔 Notificaciones y respaldo</h3>
-          </div>
-          <div style="display:flex; flex-direction:column; gap:10px;">
-            <button id="btn-enable-notif" class="btn btn-secondary btn-sm" type="button">
+          <div style="display:flex; flex-direction:column; gap:9px;">
+            <button id="btn-enable-notif" class="btn btn-secondary btn-block" type="button">
               Activar notificaciones del navegador
             </button>
-            <button id="btn-export-json" class="btn btn-ghost btn-sm" type="button">
-              ⬇️ Exportar respaldo (JSON)
+            <button id="btn-export-json" class="btn btn-ghost btn-block" type="button">
+              Exportar respaldo compartido (JSON)
             </button>
-            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">
-              ⬆️ Importar respaldo (JSON)
+            <label class="btn btn-ghost btn-block" style="cursor:pointer;">
+              Importar respaldo compartido (JSON)
               <input id="input-import-json" type="file" accept="application/json" class="hidden" />
             </label>
           </div>
-          <p style="font-size: 0.79rem; color: var(--text-muted); margin-top: 12px;">
-            Tus datos se guardan de forma privada en este dispositivo. Usa el respaldo JSON si deseas transferir el historial a otro celular o computador.
-          </p>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
+
+    <!-- Navegación inferior fija para móvil -->
+    <nav class="bottom-nav" aria-label="Navegación principal">
+      <button class="nav-tab active" data-tab="dashboard" type="button">Inicio</button>
+      <button class="nav-tab" data-tab="schedules" type="button">Indicaciones</button>
+      <button class="nav-tab" data-tab="history" type="button">Historial</button>
+      <button id="nav-tab-settings" class="nav-tab" data-tab="settings" type="button">Ajustes</button>
+    </nav>
   </main>
 
   <!-- ====================================================================
-       MODAL: REGISTRO RÁPIDO (ALIMENTACIÓN / PAÑAL / GASES / RUTINA)
+       MODAL INFERIOR: REGISTRO RÁPIDO / EDICIÓN
        ==================================================================== -->
   <div id="log-modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="log-modal-title">
     <div class="modal">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-header">
         <h3 id="log-modal-title">Registrar actividad</h3>
-        <button id="close-log-modal" class="icon-btn" type="button" aria-label="Cerrar">✕</button>
+        <button id="close-log-modal" class="close-btn" type="button">Cerrar</button>
       </div>
       <form id="log-modal-form">
         <div id="log-modal-body"></div>
         <div class="modal-footer">
           <button id="cancel-log-modal" class="btn btn-ghost" type="button">Cancelar</button>
-          <button class="btn btn-primary" type="submit">Guardar registro</button>
+          <button class="btn btn-primary" type="submit">Guardar</button>
         </div>
       </form>
     </div>
   </div>
 
   <!-- ====================================================================
-       MODAL: ALERTAS AL INICIAR SESIÓN
+       MODAL INFERIOR: ALERTAS AL INICIAR SESIÓN
        ==================================================================== -->
   <div id="login-alerts-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="login-alerts-title">
     <div class="modal">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-header">
-        <h3 id="login-alerts-title">🔔 Resumen de alertas al iniciar sesión</h3>
-        <button id="close-login-alerts" class="icon-btn" type="button" aria-label="Cerrar">✕</button>
+        <h3 id="login-alerts-title">Alertas para Elian</h3>
+        <button id="close-login-alerts" class="close-btn" type="button">Cerrar</button>
       </div>
-      <p id="login-alerts-greeting" style="margin: 0 0 12px; font-size: 0.92rem; color: var(--text-secondary);"></p>
-      <div id="login-alerts-content" class="login-modal-list"></div>
-      <div class="modal-footer">
-        <button id="ok-login-alerts" class="btn btn-primary btn-block" type="button">Entendido, ir al panel</button>
+      <p id="login-alerts-greeting" style="margin:0 0 12px; font-size:0.88rem; color:var(--text-secondary);"></p>
+      <div id="login-alerts-content"></div>
+      <div style="margin-top:14px;">
+        <button id="ok-login-alerts" class="btn btn-primary btn-block" type="button">Entendido, ir al inicio</button>
       </div>
     </div>
   </div>
 
-  <!-- Contenedor de Toasts -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script defer src="./js/schedule.js"></script>

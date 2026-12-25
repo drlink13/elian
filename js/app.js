@@ -13,6 +13,9 @@
     formatTime,
     formatShortDate,
     formatDurationEs,
+    normalizeOffsets,
+    formatOffsetLabel,
+    formatOffsetsSummary,
     generateDoses,
     computeUpcomingAlerts,
   } = CB.schedule;
@@ -63,8 +66,15 @@
     swRegistration: null,
     clockTimer: null,
     unsubscribeRealtime: null,
-    notifiedAlertIds: new Set(),
+    schedMode: 'repeat',
+    schedNotifyOffsets: [60, 30, 0],
+    feedNotifyOffsets: [60, 30, 0],
+    remNotifyOffsets: [60, 30, 0],
   };
+
+  const SCHED_OFFSET_PRESETS = [1440, 120, 60, 30, 15, 0];
+  const DAILY_OFFSET_PRESETS = [120, 60, 30, 15, 0];
+  const SENT_NOTIFS_KEY = 'elian_sent_notifs_v1';
 
   const PHOTO_CATEGORY_LABELS = {
     recuerdo: 'Recuerdo',
@@ -277,10 +287,73 @@
     });
   }
 
+  function wasNotifSent(key) {
+    try {
+      const map = JSON.parse(localStorage.getItem(SENT_NOTIFS_KEY) || '{}');
+      return Boolean(map[key]);
+    } catch {
+      return false;
+    }
+  }
+
+  function markNotifSent(key) {
+    try {
+      const now = Date.now();
+      const map = JSON.parse(localStorage.getItem(SENT_NOTIFS_KEY) || '{}');
+      // Limpiar registros antiguos (> 48h)
+      for (const k of Object.keys(map)) {
+        if (now - Number(map[k] || 0) > 48 * 3600 * 1000) delete map[k];
+      }
+      map[key] = now;
+      localStorage.setItem(SENT_NOTIFS_KEY, JSON.stringify(map));
+    } catch {
+      // ignorar
+    }
+  }
+
+  function renderOffsetChips(containerId, selectedOffsets, basePresets, groupName) {
+    const el = $(containerId);
+    if (!el) return;
+    const selectedSet = new Set(normalizeOffsets(selectedOffsets, []));
+    const allValues = Array.from(new Set([...basePresets, ...selectedSet])).sort((a, b) => b - a);
+    el.innerHTML = allValues
+      .map(
+        (mins) => `
+        <button
+          type="button"
+          class="chip ${selectedSet.has(mins) ? 'selected' : ''}"
+          data-offset-group="${groupName}"
+          data-offset-min="${mins}"
+        >${formatOffsetLabel(mins)}</button>`
+      )
+      .join('');
+  }
+
+  function renderAllOffsetPickers() {
+    renderOffsetChips('sched-notify-chips', state.schedNotifyOffsets, SCHED_OFFSET_PRESETS, 'sched');
+    renderOffsetChips('feed-notify-chips', state.feedNotifyOffsets, DAILY_OFFSET_PRESETS, 'feed');
+    renderOffsetChips('rem-notify-chips', state.remNotifyOffsets, DAILY_OFFSET_PRESETS, 'rem');
+  }
+
+  function setScheduleFormMode(mode) {
+    state.schedMode = mode === 'single' ? 'single' : 'repeat';
+    const isSingle = state.schedMode === 'single';
+    $('sched-mode-repeat').classList.toggle('active', !isSingle);
+    $('sched-mode-single').classList.toggle('active', isSingle);
+    $('sched-repeat-fields').classList.toggle('hidden', isSingle);
+    $('sched-duration-row').classList.toggle('hidden', isSingle);
+    $('sched-date-label').textContent = isSingle ? 'Fecha del evento' : 'Fecha de inicio';
+    $('sched-time-label').textContent = isSingle ? 'Hora del evento' : 'Hora de inicio';
+
+    // Sugerir avisos inteligentes según sea evento futuro o toma repetitiva
+    state.schedNotifyOffsets = isSingle ? [1440, 120, 60] : [60, 30, 0];
+    renderAllOffsetPickers();
+    renderSchedulePreview();
+  }
+
   async function enterApp(user, showLoginAlerts = false) {
     state.user = user;
     state.historyDate = getDateKey(new Date());
-    state.notifiedAlertIds.clear();
 
     applyTheme(getSavedTheme());
 
@@ -418,11 +491,22 @@
     }
 
     if ('Notification' in window && Notification.permission === 'granted') {
-      const notifyThreshold = Number(state.data.settings?.alertWindowMinutes || 30);
       for (const a of alerts) {
-        if (a.diffMin <= notifyThreshold && !state.notifiedAlertIds.has(a.id)) {
-          state.notifiedAlertIds.add(a.id);
-          deliverDeviceNotification(`${BABY_PROFILE.name} — Recordatorio`, `${a.title}\n${a.subtitle}`, a.id);
+        const offsets = normalizeOffsets(a.notifyOffsets, [30, 0]);
+        for (const off of offsets) {
+          const inWindow =
+            off === 0 ? a.diffMin <= 0 && a.diffMin >= -10 : a.diffMin <= off && a.diffMin >= off - 6;
+          if (!inWindow) continue;
+          const notifKey = `${a.id}::off_${off}`;
+          if (!wasNotifSent(notifKey)) {
+            markNotifSent(notifKey);
+            const stageLabel = formatOffsetLabel(off);
+            deliverDeviceNotification(
+              `${BABY_PROFILE.name} — ${stageLabel}`,
+              `${a.title}\n${a.subtitle}`,
+              notifKey
+            );
+          }
         }
       }
     }
@@ -1314,15 +1398,16 @@
   function initScheduleFormDefaults() {
     $('sched-start-date').value = getDateKey(new Date());
     $('sched-start-time').value = '03:00';
-    renderSchedulePreview();
+    setScheduleFormMode('repeat');
   }
 
   function renderSchedulePreview() {
     const dateStr = $('sched-start-date').value || getDateKey(new Date());
     const timeStr = $('sched-start-time').value || '03:00';
-    const interval = Number($('sched-interval').value || 4);
-    const mode = $('sched-duration-mode').value;
-    const val = Number($('sched-duration-value').value || 1);
+    const isSingle = state.schedMode === 'single';
+    const interval = isSingle ? 24 : Number($('sched-interval').value || 4);
+    const mode = isSingle ? 'count' : $('sched-duration-mode').value;
+    const val = isSingle ? 1 : Number($('sched-duration-value').value || 1);
 
     $('sched-duration-label').textContent = mode === 'count' ? 'Cantidad de tomas' : 'Cantidad de días';
 
@@ -1340,9 +1425,9 @@
       .slice(0, maxShow)
       .map(
         (d) =>
-          `<span class="preview-pill">#${d.index} · ${formatShortDate(d.scheduledISO)} ${formatTime(
+          `<span class="preview-pill">${isSingle ? 'Evento' : `#${d.index}`} · ${formatShortDate(
             d.scheduledISO
-          )}</span>`
+          )} ${formatTime(d.scheduledISO)}</span>`
       );
 
     if (doses.length > maxShow) {
@@ -1439,9 +1524,15 @@
               <div class="schedule-meta">
                 <h3>${escapeHtml(sched.name)}${sched.dosage ? ` · ${escapeHtml(sched.dosage)}` : ''}</h3>
                 <p class="num">
-                  Cada ${sched.intervalHours} h · Inicio ${formatShortDate(sched.startISO)} ${formatTime(
-          sched.startISO
-        )}${sched.notes ? ` · ${escapeHtml(sched.notes)}` : ''}
+                  ${
+                    sched.doses.length === 1
+                      ? `Evento único · ${formatShortDate(sched.startISO)} ${formatTime(sched.startISO)}`
+                      : `Cada ${sched.intervalHours} h · Inicio ${formatShortDate(sched.startISO)} ${formatTime(
+                          sched.startISO
+                        )}`
+                  } · Avisos: ${escapeHtml(formatOffsetsSummary(sched.notifyOffsets))}${
+          sched.notes ? ` · ${escapeHtml(sched.notes)}` : ''
+        }
                 </p>
               </div>
               <button type="button" class="btn btn-danger-soft btn-xs" data-delete-schedule="${sched.id}">
@@ -1656,7 +1747,8 @@
     $('set-feed-enabled').checked = Boolean(s.feedReminderEnabled);
     $('set-feed-label').value = s.feedReminderLabel || 'tomar leche';
     $('set-feed-hours').value = s.feedReminderHours || 3;
-    $('set-alert-window').value = s.alertWindowMinutes || 60;
+    state.feedNotifyOffsets = normalizeOffsets(s.feedNotifyOffsets, [60, 30, 0]);
+    renderAllOffsetPickers();
   }
 
   function renderAdminUsers() {
@@ -1713,7 +1805,9 @@
         <div class="item-row">
           <div class="item-row-info">
             <strong class="num">${escapeHtml(r.time)} · ${escapeHtml(r.title)}</strong>
-            <span>${r.lastCompletedDate === todayKey ? 'Completado hoy' : 'Activo todos los días'}</span>
+            <span>${r.lastCompletedDate === todayKey ? 'Completado hoy' : 'Diario'} · Avisos: ${escapeHtml(
+          formatOffsetsSummary(r.notifyOffsets || [60, 30, 0])
+        )}</span>
           </div>
           <button type="button" class="btn btn-danger-soft btn-xs" data-delete-reminder="${r.id}">Eliminar</button>
         </div>
@@ -2120,7 +2214,54 @@
       }
     });
 
-    // Indicaciones médicas
+    // Indicaciones médicas y eventos futuros
+    document.querySelectorAll('[data-sched-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => setScheduleFormMode(btn.dataset.schedMode));
+    });
+
+    // Selección múltiple de cuándo notificar (indicaciones, alimentación, recordatorios diarios)
+    document.addEventListener('click', (e) => {
+      const offChip = e.target.closest('[data-offset-group]');
+      if (!offChip) return;
+      const group = offChip.dataset.offsetGroup;
+      const mins = Number(offChip.dataset.offsetMin);
+      const key =
+        group === 'sched' ? 'schedNotifyOffsets' : group === 'feed' ? 'feedNotifyOffsets' : 'remNotifyOffsets';
+      const set = new Set(state[key]);
+      if (set.has(mins)) {
+        if (set.size > 1) set.delete(mins);
+        else showToast('Deja al menos un horario de aviso');
+      } else {
+        set.add(mins);
+      }
+      state[key] = normalizeOffsets(Array.from(set), [0]);
+      renderAllOffsetPickers();
+    });
+
+    function addCustomOffset(valId, unitId, stateKey) {
+      const rawVal = Number($(valId).value);
+      const unit = Number($(unitId).value || 1);
+      if (!rawVal || rawVal <= 0) {
+        showToast('Ingresa un número mayor a 0');
+        return;
+      }
+      const totalMin = Math.round(rawVal * unit);
+      state[stateKey] = normalizeOffsets([...state[stateKey], totalMin], [totalMin]);
+      $(valId).value = '';
+      renderAllOffsetPickers();
+      showToast(`Aviso agregado: ${formatOffsetLabel(totalMin)}`);
+    }
+
+    $('btn-add-sched-offset').addEventListener('click', () =>
+      addCustomOffset('sched-custom-val', 'sched-custom-unit', 'schedNotifyOffsets')
+    );
+    $('btn-add-feed-offset').addEventListener('click', () =>
+      addCustomOffset('feed-custom-val', 'feed-custom-unit', 'feedNotifyOffsets')
+    );
+    $('btn-add-rem-offset').addEventListener('click', () =>
+      addCustomOffset('rem-custom-val', 'rem-custom-unit', 'remNotifyOffsets')
+    );
+
     $('interval-presets').addEventListener('click', (e) => {
       const chip = e.target.closest('[data-hours]');
       if (!chip) return;
@@ -2144,12 +2285,14 @@
       const name = $('sched-name').value.trim();
       const category = $('sched-category').value;
       const dosage = $('sched-dosage').value.trim();
-      const intervalHours = Number($('sched-interval').value);
+      const isSingle = state.schedMode === 'single';
+      const intervalHours = isSingle ? 24 : Number($('sched-interval').value);
       const startDate = $('sched-start-date').value;
       const startTime = $('sched-start-time').value;
-      const durationMode = $('sched-duration-mode').value;
-      const durationValue = Number($('sched-duration-value').value);
+      const durationMode = isSingle ? 'count' : $('sched-duration-mode').value;
+      const durationValue = isSingle ? 1 : Number($('sched-duration-value').value);
       const notes = $('sched-notes').value.trim();
+      const notifyOffsets = normalizeOffsets(state.schedNotifyOffsets, [30, 0]);
 
       const startISO = combineDateTime(startDate, startTime).toISOString();
       const doses = generateDoses(startISO, intervalHours, durationMode, durationValue);
@@ -2172,6 +2315,7 @@
             durationMode,
             durationValue,
             notes,
+            notifyOffsets,
             createdBy: state.user.name,
           },
           doses
@@ -2180,7 +2324,11 @@
         $('sched-dosage').value = '';
         $('sched-notes').value = '';
         await refreshFromCloud(true);
-        showToast(`Indicación guardada (${doses.length} tomas calculadas)`);
+        showToast(
+          isSingle
+            ? `Evento guardado (avisos: ${formatOffsetsSummary(notifyOffsets)})`
+            : `Indicación guardada (${doses.length} tomas calculadas)`
+        );
       } catch (err) {
         showToast(err.message);
       } finally {
@@ -2235,11 +2383,12 @@
       state.data.settings.feedReminderEnabled = $('set-feed-enabled').checked;
       state.data.settings.feedReminderLabel = $('set-feed-label').value;
       state.data.settings.feedReminderHours = Number($('set-feed-hours').value) || 3;
-      state.data.settings.alertWindowMinutes = Number($('set-alert-window').value) || 60;
+      state.data.settings.feedNotifyOffsets = normalizeOffsets(state.feedNotifyOffsets, [60, 30, 0]);
+      state.data.settings.alertWindowMinutes = state.data.settings.feedNotifyOffsets[0] || 60;
       try {
         await updateSettings(state.data.settings);
         renderLiveAlerts();
-        showToast('Configuración de alertas guardada');
+        showToast(`Avisos guardados: ${formatOffsetsSummary(state.data.settings.feedNotifyOffsets)}`);
       } catch (err) {
         showToast(err.message);
       }
@@ -2250,10 +2399,12 @@
       const title = $('rem-title').value.trim();
       const time = $('rem-time').value;
       if (!title || !time) return;
+      const notifyOffsets = normalizeOffsets(state.remNotifyOffsets, [60, 30, 0]);
       state.data.settings.fixedReminders.push({
         id: uid('rem'),
         title,
         time,
+        notifyOffsets,
         lastCompletedDate: null,
       });
       try {
@@ -2261,7 +2412,7 @@
         $('rem-title').value = '';
         $('rem-time').value = '';
         renderAll();
-        showToast('Recordatorio diario agregado');
+        showToast(`Recordatorio agregado (${formatOffsetsSummary(notifyOffsets)})`);
       } catch (err) {
         showToast(err.message);
         await refreshFromCloud(true);

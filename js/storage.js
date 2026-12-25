@@ -233,10 +233,27 @@
       caregiver: p.caregiver_name || '',
     }));
 
+    const mappedLogs = (logsRes.data || []).map(mapLogRow);
+
+    // Reconciliar siempre la rutina diaria con care_logs para evitar cualquier discrepancia
+    const { getDateKey } = CB.schedule;
+    for (const log of mappedLogs) {
+      if (log.type === 'routine' && (log.routineType === 'bath' || log.routineType === 'hygiene')) {
+        const dk = getDateKey(log.timestamp);
+        if (!dailyRoutine[dk]) dailyRoutine[dk] = defaultRoutineForDay();
+        const slot = dailyRoutine[dk][log.routineType];
+        if (!slot.done || !slot.timestamp) {
+          slot.done = true;
+          slot.timestamp = log.timestamp;
+          slot.note = log.note || slot.note || '';
+        }
+      }
+    }
+
     const st = settingsRes.data || {};
     return {
       baby: BABY_PROFILE.name,
-      logs: (logsRes.data || []).map(mapLogRow),
+      logs: mappedLogs,
       dailyRoutine,
       schedules,
       photos,
@@ -314,6 +331,78 @@
 
     const { error } = await sb.from('daily_routines').upsert(row, { onConflict: 'date_key' });
     if (error) throw new Error(error.message);
+  }
+
+  async function updateHygieneItems(dateKey, items) {
+    const sb = getClient();
+    const { data: existing } = await sb
+      .from('daily_routines')
+      .select('date_key')
+      .eq('date_key', dateKey)
+      .maybeSingle();
+
+    if (existing) {
+      const { error } = await sb
+        .from('daily_routines')
+        .update({ hygiene_items: items, updated_at: new Date().toISOString() })
+        .eq('date_key', dateKey);
+      if (error) throw new Error(error.message);
+    } else {
+      const { error } = await sb.from('daily_routines').insert({
+        date_key: dateKey,
+        hygiene_items: items,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw new Error(error.message);
+    }
+  }
+
+  async function extendPermanentSchedules(schedules) {
+    const sb = getClient();
+    const nowMs = Date.now();
+    const horizonMinMs = nowMs + 3 * 24 * 3600 * 1000; // si quedan menos de 3 días generados
+    const horizonTargetMs = nowMs + 7 * 24 * 3600 * 1000; // extender hasta 7 días adelante
+    let extendedAny = false;
+
+    for (const sched of schedules || []) {
+      if (sched.durationMode !== 'permanent') continue;
+      const stepMs = Number(sched.intervalHours || 24) * 3600 * 1000;
+      if (!stepMs || stepMs <= 0) continue;
+
+      const sorted = (sched.doses || [])
+        .slice()
+        .sort((a, b) => new Date(a.scheduledISO).getTime() - new Date(b.scheduledISO).getTime());
+
+      let lastMs = sorted.length > 0 ? new Date(sorted[sorted.length - 1].scheduledISO).getTime() : new Date(sched.startISO).getTime() - stepMs;
+      let nextIndex = sorted.length > 0 ? Math.max(...sorted.map((d) => d.index)) + 1 : 1;
+
+      if (lastMs >= horizonMinMs) continue;
+
+      const newRows = [];
+      let cursor = lastMs + stepMs;
+      // Si el último registro quedó muy atrás, avanzar hasta ayer para no generar cientos de dosis pasadas
+      const floorMs = nowMs - 24 * 3600 * 1000;
+      if (cursor < floorMs) {
+        const jumps = Math.floor((floorMs - cursor) / stepMs);
+        cursor += jumps * stepMs;
+      }
+
+      while (cursor <= horizonTargetMs && newRows.length < 60) {
+        newRows.push({
+          schedule_id: sched.id,
+          dose_index: nextIndex++,
+          scheduled_at: new Date(cursor).toISOString(),
+          status: 'pending',
+        });
+        cursor += stepMs;
+      }
+
+      if (newRows.length > 0) {
+        const { error } = await sb.from('care_doses').insert(newRows);
+        if (!error) extendedAny = true;
+      }
+    }
+    return extendedAny;
   }
 
   async function createScheduleWithDoses(sched, doses) {
@@ -744,6 +833,8 @@
     updateLog,
     deleteLog,
     upsertDailyRoutine,
+    updateHygieneItems,
+    extendPermanentSchedules,
     createScheduleWithDoses,
     updateDose,
     deleteSchedule,

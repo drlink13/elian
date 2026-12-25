@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261225-9" />
+  <link rel="stylesheet" href="./styles.css?v=20261225-10" />
 </head>
 <body>
   <!-- ====================================================================
@@ -186,6 +186,38 @@
             <span id="routine-date-label" class="card-meta"></span>
           </div>
           <div id="routine-grid" class="routine-stack"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>📝 Notas y recordatorios en conjunto</h2>
+            <span id="shared-notes-count" class="card-meta">Compartido</span>
+          </div>
+
+          <form id="shared-note-form" class="shared-note-form">
+            <textarea id="shared-note-input" class="input" placeholder="Escribe un recordatorio o nota compartida para todos los cuidadores (ej. Comprar pañales, dejar mamadera lista...)" required></textarea>
+            <div class="chip-group" id="shared-note-cat-chips">
+              <button type="button" class="chip selected" data-note-cat="recordatorio">📌 Recordatorio</button>
+              <button type="button" class="chip" data-note-cat="compras">🛒 Compras</button>
+              <button type="button" class="chip" data-note-cat="pediatra">🩺 Pediatra</button>
+              <button type="button" class="chip" data-note-cat="nota">💬 Nota</button>
+            </div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+              <label class="checkbox-row" style="min-height:36px; font-size:0.83rem;">
+                <input id="shared-note-pin" type="checkbox" />
+                Fijar arriba
+              </label>
+              <button class="btn btn-primary btn-sm" type="submit">Agregar nota</button>
+            </div>
+          </form>
+
+          <div class="chip-group" id="shared-notes-filter" style="margin-bottom:12px;">
+            <button type="button" class="chip selected" data-notes-filter="pending">Pendientes</button>
+            <button type="button" class="chip" data-notes-filter="all">Todas</button>
+            <button type="button" class="chip" data-notes-filter="done">Listas</button>
+          </div>
+
+          <div id="shared-notes-list" class="shared-notes-list"></div>
         </div>
 
         <div class="card">
@@ -615,9 +647,9 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script defer src="./js/schedule.js?v=20261225-9"></script>
-  <script defer src="./js/storage.js?v=20261225-9"></script>
-  <script defer src="./js/charts.js?v=20261225-9"></script>
-  <script defer src="./js/app.js?v=20261225-9"></script>
+  <script defer src="./js/schedule.js?v=20261225-10"></script>
+  <script defer src="./js/storage.js?v=20261225-10"></script>
+  <script defer src="./js/charts.js?v=20261225-10"></script>
+  <script defer src="./js/app.js?v=20261225-10"></script>
 </body>
 </html>

@@ -159,8 +159,8 @@
         const diffMin = Math.round((schedMs - nowMs) / 60000);
 
         const isToday = getDateKey(dose.scheduledISO) === todayKey;
-        const isOverdue = diffMin < 0 && diffMin >= -720;
-        const isWithinAnticipation = diffMin >= 0 && diffMin <= maxOff;
+        const isOverdue = diffMin < 0 && diffMin >= -4320;
+        const isWithinAnticipation = diffMin >= 0 && diffMin <= Math.max(maxOff, 15);
 
         if (isToday || isOverdue || isWithinAnticipation) {
           const doseInfo = sched.dosage ? ` (${sched.dosage})` : '';
@@ -175,7 +175,7 @@
             severity = 'urgent';
           } else {
             title = `En ${formatDurationEs(diffMin)} toca ${sched.name}${doseInfo}`;
-            severity = diffMin <= 30 ? 'soon' : 'info';
+            severity = diffMin <= 15 ? 'soon' : 'info';
           }
 
           const isSingle = sched.doses.length === 1;
@@ -189,9 +189,10 @@
             diffMin,
             targetMs: schedMs,
             severity,
+            isPersistent: diffMin <= 15,
             notifyOffsets: schedOffsets,
             actionType: 'take-dose',
-            actionLabel: isSingle ? 'Hecho' : 'Tomada',
+            actionLabel: isSingle ? 'Marcar listo' : 'Marcar tomada',
             scheduleId: sched.id,
             doseId: dose.id,
           });
@@ -210,14 +211,14 @@
       let title;
       let severity = 'info';
       if (diffMin < -1) {
-        title = `Pendiente hace ${formatDurationEs(diffMin)}: ${rem.title}`;
+        title = `Atrasado hace ${formatDurationEs(diffMin)}: ${rem.title}`;
         severity = 'urgent';
       } else if (diffMin <= 0) {
         title = `Ahora: ${rem.title}`;
         severity = 'urgent';
       } else {
         title = `En ${formatDurationEs(diffMin)}: ${rem.title}`;
-        severity = diffMin <= 30 ? 'soon' : 'info';
+        severity = diffMin <= 15 ? 'soon' : 'info';
       }
 
       alerts.push({
@@ -228,9 +229,10 @@
         diffMin,
         targetMs,
         severity,
+        isPersistent: diffMin <= 15,
         notifyOffsets: remOffsets,
         actionType: 'complete-reminder',
-        actionLabel: 'Listo',
+        actionLabel: 'Marcar listo',
         reminderId: rem.id,
       });
     }

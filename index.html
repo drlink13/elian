@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Elian — Bitácora de Cuidado</title>
   <meta name="theme-color" content="#1657C9" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Elian" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -349,41 +352,6 @@
           </form>
         </div>
 
-        <!-- Panel de Conexión con Google Drive (solo visible para Administrador) -->
-        <div id="admin-drive-card" class="card hidden">
-          <div class="card-head">
-            <h2>Google Drive (Fotos)</h2>
-            <span id="admin-drive-status-tag" class="status-tag pending">Pendiente</span>
-          </div>
-          <p style="font-size:0.83rem; color:var(--text-secondary); margin:0 0 10px;">
-            Las fotos que suban los cuidadores se guardan de forma privada en una carpeta <strong>Elian - Fotos</strong> dentro de tu Google Drive personal.
-          </p>
-          <ol class="drive-steps">
-            <li>Abre <strong>script.google.com</strong> con tu cuenta de Google y crea un proyecto nuevo.</li>
-            <li>Copia el código de abajo, pégalo reemplazando el contenido y guarda.</li>
-            <li>Haz clic en <strong>Implementar → Nueva implementación → Aplicación web</strong> (Ejecutar como: <strong>Yo</strong>, Acceso: <strong>Cualquier persona</strong>).</li>
-            <li>Autoriza Drive, copia la URL terminada en <strong>/exec</strong> y pégala aquí.</li>
-          </ol>
-
-          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-            <button id="btn-copy-drive-script" class="btn btn-secondary btn-sm" type="button">Copiar código Apps Script</button>
-            <a id="admin-drive-folder-link" class="btn btn-ghost btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Ver carpeta en Drive</a>
-          </div>
-
-          <details style="margin-bottom:12px;">
-            <summary style="font-size:0.8rem; font-weight:700; color:var(--accent); cursor:pointer;">Ver código Apps Script completo</summary>
-            <pre id="admin-drive-script-code" class="code-box">Cargando...</pre>
-          </details>
-
-          <form id="admin-drive-form">
-            <div class="field">
-              <label for="drive-webhook-url">URL de Aplicación web de Google Apps Script</label>
-              <input id="drive-webhook-url" class="input" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
-            </div>
-            <button id="btn-save-drive-config" class="btn btn-primary btn-block" type="submit">Guardar y probar conexión</button>
-          </form>
-        </div>
-
         <!-- Alerta automática de próxima leche / fórmula -->
         <div class="card">
           <div class="card-head">
@@ -445,10 +413,15 @@
         <div class="card">
           <div class="card-head">
             <h2>Notificaciones y respaldo</h2>
+            <span id="notif-status-tag" class="status-tag pending">Desactivadas</span>
           </div>
+          <p id="notif-help-text" style="font-size:0.82rem; color:var(--text-secondary); margin:0 0 12px;"></p>
           <div style="display:flex; flex-direction:column; gap:9px;">
-            <button id="btn-enable-notif" class="btn btn-secondary btn-block" type="button">
-              Activar notificaciones del navegador
+            <button id="btn-enable-notif" class="btn btn-primary btn-block" type="button">
+              Activar notificaciones en este dispositivo
+            </button>
+            <button id="btn-test-notif" class="btn btn-secondary btn-block hidden" type="button">
+              Enviar notificación de prueba ahora
             </button>
             <button id="btn-export-json" class="btn btn-ghost btn-block" type="button">
               Exportar respaldo (JSON)

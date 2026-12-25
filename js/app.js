@@ -38,6 +38,9 @@
     createScheduleWithDoses,
     updateDose,
     deleteSchedule,
+    createSharedNote,
+    updateSharedNote,
+    deleteSharedNote,
     updateSettings,
     subscribeSharedChanges,
     listCaregivers,
@@ -80,8 +83,16 @@
     unsubscribeRealtime: null,
     schedMode: 'repeat',
     schedNotifyOffsets: [60, 30, 0],
-    feedNotifyOffsets: [60, 30, 0],
     remNotifyOffsets: [60, 30, 0],
+    noteCategory: 'recordatorio',
+    notesFilter: 'pending',
+  };
+
+  const NOTE_CATEGORY_LABELS = {
+    recordatorio: '📌 Recordatorio',
+    compras: '🛒 Compras',
+    pediatra: '🩺 Pediatra',
+    nota: '💬 Nota',
   };
 
   const SCHED_OFFSET_PRESETS = [1440, 120, 60, 30, 15, 0];
@@ -697,8 +708,76 @@
 
     renderPendingPostFeedCard();
     renderRoutineCards(todayKey);
+    renderSharedNotes();
     renderDashboardDoses();
     renderRecentLogs(todayLogs);
+  }
+
+  function renderSharedNotes() {
+    const container = $('shared-notes-list');
+    if (!container || !state.data) return;
+    const allNotes = state.data.notes || [];
+    const pendingCount = allNotes.filter((n) => !n.done).length;
+    $('shared-notes-count').textContent = `${pendingCount} pendientes · ${allNotes.length} total`;
+
+    const filtered = allNotes.filter((n) => {
+      if (state.notesFilter === 'pending') return !n.done;
+      if (state.notesFilter === 'done') return n.done;
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state" style="padding:18px 10px;">
+          <strong>${
+            state.notesFilter === 'done'
+              ? 'Sin notas completadas'
+              : 'Sin notas pendientes'
+          }</strong>
+          Escribe arriba cualquier recordatorio o aviso para compartir con todos los cuidadores.
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = filtered
+      .map((n) => {
+        const catLabel = NOTE_CATEGORY_LABELS[n.category] || '📌 Recordatorio';
+        const editMeta =
+          n.updatedByName && n.updatedByName !== n.authorName
+            ? ` · Editado por ${escapeHtml(n.updatedByName)}`
+            : '';
+        return `
+          <article class="shared-note-card ${n.pinned && !n.done ? 'pinned' : ''} ${n.done ? 'done' : ''}">
+            <div class="shared-note-top">
+              <span class="role-tag">${catLabel}</span>
+              ${n.pinned && !n.done ? '<span class="status-tag pending">Fijada</span>' : ''}
+              ${n.done ? '<span class="status-tag done">Lista</span>' : ''}
+            </div>
+            <p class="shared-note-text">${escapeHtml(n.content)}</p>
+            <div class="shared-note-meta num">
+              Por ${escapeHtml(n.authorName)} · ${formatShortDate(n.updatedAt || n.createdAt)} ${formatTime(
+          n.updatedAt || n.createdAt
+        )}${editMeta}
+            </div>
+            <div class="shared-note-actions">
+              <button type="button" class="btn ${n.done ? 'btn-ghost' : 'btn-success'} btn-xs" data-note-toggle-done="${
+          n.id
+        }">${n.done ? 'Volver a pendiente' : 'Marcar listo'}</button>
+              ${
+                !n.done
+                  ? `<button type="button" class="btn btn-secondary btn-xs" data-note-toggle-pin="${n.id}">${
+                      n.pinned ? 'Desfijar' : 'Fijar'
+                    }</button>`
+                  : ''
+              }
+              <button type="button" class="btn btn-ghost btn-xs" data-note-edit="${n.id}">Editar</button>
+              <button type="button" class="btn btn-danger-soft btn-xs" data-note-delete="${n.id}">Eliminar</button>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
   }
 
   function renderPendingPostFeedCard() {
@@ -1362,6 +1441,32 @@
           <input id="modal-note" class="input" type="text" placeholder="Ej. Sonriendo después del baño" />
         </div>
       `;
+    } else if (kind === 'edit-shared-note') {
+      const note = (state.data?.notes || []).find((n) => n.id === options.noteId);
+      if (!note) return;
+      state.modalContext.editNoteCat = note.category || 'recordatorio';
+      titleEl.textContent = '📝 Editar nota compartida';
+      bodyEl.innerHTML = `
+        <div class="field">
+          <label for="modal-shared-note-text">Contenido de la nota</label>
+          <textarea id="modal-shared-note-text" class="input" style="min-height:96px;" required>${escapeHtml(
+            note.content
+          )}</textarea>
+        </div>
+        <div class="field">
+          <label>Categoría</label>
+          <div class="chip-group" id="modal-edit-note-cats">
+            ${Object.entries(NOTE_CATEGORY_LABELS)
+              .map(
+                ([k, lbl]) =>
+                  `<button type="button" class="chip ${
+                    state.modalContext.editNoteCat === k ? 'selected' : ''
+                  }" data-edit-note-cat="${k}">${lbl}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
     } else if (kind === 'edit-dose-time') {
       const sched = state.data.schedules.find((s) => s.id === options.scheduleId);
       const dose = sched?.doses.find((d) => d.id === options.doseId);
@@ -1412,6 +1517,23 @@
         await changeUserPasswordByAdmin(ctx.userId, newPass);
         closeLogModal();
         showToast('Contraseña actualizada');
+        return;
+      }
+
+      if (ctx.kind === 'edit-shared-note') {
+        const newText = $('modal-shared-note-text').value.trim();
+        if (!newText) {
+          showToast('Escribe el texto de la nota');
+          return;
+        }
+        await updateSharedNote(ctx.noteId, {
+          content: newText,
+          category: ctx.editNoteCat || 'recordatorio',
+          updatedByName: state.user.name,
+        });
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast('Nota compartida actualizada');
         return;
       }
 
@@ -2309,6 +2431,15 @@
     $('log-modal-form').addEventListener('submit', handleLogModalSubmit);
 
     $('log-modal-body').addEventListener('click', (e) => {
+      const editNoteCat = e.target.closest('[data-edit-note-cat]');
+      if (editNoteCat) {
+        state.modalContext.editNoteCat = editNoteCat.dataset.editNoteCat;
+        $('modal-edit-note-cats')
+          .querySelectorAll('.chip')
+          .forEach((c) => c.classList.toggle('selected', c === editNoteCat));
+        return;
+      }
+
       const feedChip = e.target.closest('[data-feed-sub]');
       if (feedChip) {
         state.modalContext.subType = feedChip.dataset.feedSub;
@@ -2477,6 +2608,56 @@
 
     // Delegación global de clics
     document.addEventListener('click', async (e) => {
+      const noteDoneBtn = e.target.closest('[data-note-toggle-done]');
+      if (noteDoneBtn) {
+        const target = (state.data?.notes || []).find((n) => n.id === noteDoneBtn.dataset.noteToggleDone);
+        if (target) {
+          try {
+            await updateSharedNote(target.id, { done: !target.done, updatedByName: state.user.name });
+            await refreshFromCloud(true);
+            showToast(!target.done ? 'Nota marcada como lista' : 'Nota vuelta a pendiente');
+          } catch (err) {
+            showToast(err.message);
+          }
+        }
+        return;
+      }
+
+      const notePinBtn = e.target.closest('[data-note-toggle-pin]');
+      if (notePinBtn) {
+        const target = (state.data?.notes || []).find((n) => n.id === notePinBtn.dataset.noteTogglePin);
+        if (target) {
+          try {
+            await updateSharedNote(target.id, { pinned: !target.pinned, updatedByName: state.user.name });
+            await refreshFromCloud(true);
+            showToast(!target.pinned ? 'Nota fijada arriba' : 'Nota desfijada');
+          } catch (err) {
+            showToast(err.message);
+          }
+        }
+        return;
+      }
+
+      const noteEditBtn = e.target.closest('[data-note-edit]');
+      if (noteEditBtn) {
+        openLogModal('edit-shared-note', { noteId: noteEditBtn.dataset.noteEdit });
+        return;
+      }
+
+      const noteDelBtn = e.target.closest('[data-note-delete]');
+      if (noteDelBtn) {
+        if (confirm('¿Eliminar esta nota compartida?')) {
+          try {
+            await deleteSharedNote(noteDelBtn.dataset.noteDelete);
+            await refreshFromCloud(true);
+            showToast('Nota eliminada');
+          } catch (err) {
+            showToast(err.message);
+          }
+        }
+        return;
+      }
+
       const schedModeBtn = e.target.closest('[data-sched-mode]');
       if (schedModeBtn) {
         setScheduleFormMode(schedModeBtn.dataset.schedMode);
@@ -2673,6 +2854,54 @@
             showToast(err.message);
           }
         }
+      }
+    });
+
+    // Notas y recordatorios en conjunto
+    $('shared-note-cat-chips').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-note-cat]');
+      if (!chip) return;
+      state.noteCategory = chip.dataset.noteCat;
+      $('shared-note-cat-chips')
+        .querySelectorAll('.chip')
+        .forEach((c) => c.classList.toggle('selected', c === chip));
+    });
+
+    $('shared-notes-filter').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-notes-filter]');
+      if (!chip) return;
+      state.notesFilter = chip.dataset.notesFilter;
+      $('shared-notes-filter')
+        .querySelectorAll('.chip')
+        .forEach((c) => c.classList.toggle('selected', c === chip));
+      renderSharedNotes();
+    });
+
+    $('shared-note-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = $('shared-note-input');
+      const content = input.value.trim();
+      if (!content) return;
+      const btn = $('shared-note-form').querySelector('button[type="submit"]');
+      btn.disabled = true;
+      btn.textContent = 'Guardando...';
+      try {
+        await createSharedNote({
+          content,
+          category: state.noteCategory,
+          pinned: $('shared-note-pin').checked,
+          authorName: state.user.name,
+          userId: state.user.id,
+        });
+        input.value = '';
+        $('shared-note-pin').checked = false;
+        await refreshFromCloud(true);
+        showToast('Nota compartida agregada');
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Agregar nota';
       }
     });
 

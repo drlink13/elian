@@ -707,6 +707,12 @@ button {
 .action-tile.cat-diaper { border-left-color: var(--cat-diaper); }
 .action-tile.cat-gas { border-left-color: var(--cat-gas); }
 .action-tile.cat-med { border-left-color: var(--cat-med); }
+.action-tile.cat-photo { border-left-color: var(--blue-500); }
+
+.action-tile.full-span {
+  grid-column: 1 / -1;
+  min-height: 62px;
+}
 
 .action-tile strong {
   font-size: 0.93rem;
@@ -1358,9 +1364,181 @@ button {
 }
 
 /* ==========================================================================
+   Fotos, Galería y Configuración de Google Drive
+   ========================================================================== */
+.segment-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  padding: 4px;
+  margin-bottom: 14px;
+}
+
+.segment-btn {
+  min-height: 38px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.segment-btn.active {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.photo-tile {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  text-align: left;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.photo-tile img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  display: block;
+  background: var(--border-hairline);
+}
+
+.photo-tile-meta {
+  padding: 8px 10px;
+}
+
+.photo-tile-meta strong {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.photo-tile-meta span {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.log-photo-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.log-photo-thumb {
+  width: 76px;
+  height: 76px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+
+.log-photo-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.photo-upload-box {
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  margin-bottom: 14px;
+}
+
+.photo-upload-preview {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.photo-upload-preview img {
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--border-hairline);
+}
+
+.photo-viewer-frame {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.photo-viewer-frame img {
+  width: 100%;
+  max-height: 62dvh;
+  object-fit: contain;
+  display: block;
+  margin: 0 auto;
+}
+
+.photo-viewer-status {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin: 0 0 10px;
+}
+
+.code-box {
+  background: var(--bg-input);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre;
+  color: var(--text-primary);
+  margin: 8px 0 12px;
+}
+
+.drive-steps {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.drive-steps li {
+  margin-bottom: 5px;
+}
+
+/* ==========================================================================
    Adaptación Tablet / Escritorio
    ========================================================================== */
 @media (min-width: 641px) {
+  .photo-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
   .modal-backdrop {
     align-items: center;
     padding: 20px;

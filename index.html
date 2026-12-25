@@ -78,6 +78,18 @@
         <div id="live-alerts-list" class="alerts-stack"></div>
       </section>
 
+      <!-- Aviso automático solo si existen datos locales previos por migrar a Supabase -->
+      <section id="legacy-migrate-banner" class="card hidden" style="border-left: 4px solid var(--accent);">
+        <div class="card-head" style="margin-bottom: 8px;">
+          <h2>Datos anteriores encontrados en este navegador</h2>
+        </div>
+        <p id="legacy-migrate-summary" style="font-size:0.84rem; color:var(--text-secondary); margin:0 0 12px;"></p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="btn-migrate-legacy" class="btn btn-primary btn-sm" type="button">Recuperar y subir a la nube</button>
+          <button id="btn-dismiss-legacy" class="btn btn-ghost btn-sm" type="button">Descartar</button>
+        </div>
+      </section>
+
       <!-- ================================================================
            TAB 1: INICIO (REGISTRO RÁPIDO + RUTINA DIARIA)
            ================================================================ -->

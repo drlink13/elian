@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261225-6" />
+  <link rel="stylesheet" href="./styles.css?v=20261225-7" />
 </head>
 <body>
   <!-- ====================================================================
@@ -134,6 +134,10 @@
               <strong>Pipí / Caca</strong>
               <span>Cambio de pañal</span>
             </button>
+            <button class="action-tile cat-sleep" data-quick="sleep" type="button">
+              <strong>Sueño</strong>
+              <span>Registrar horas dormidas</span>
+            </button>
             <button class="action-tile cat-gas" data-quick="gas" type="button">
               <strong>Chanchos / Peos</strong>
               <span>Eructos o gases después de comer</span>
@@ -142,9 +146,9 @@
               <strong>Nueva indicación</strong>
               <span>Pastillas o cuidados cada X horas</span>
             </button>
-            <button class="action-tile cat-photo full-span" data-quick="photo" type="button">
-              <strong>Subir foto de Elian</strong>
-              <span>Guardar recuerdo directo en Google Drive</span>
+            <button class="action-tile cat-photo" data-quick="photo" type="button">
+              <strong>Subir foto</strong>
+              <span>Guardar en Google Drive</span>
             </button>
           </div>
         </div>
@@ -171,6 +175,87 @@
             <button id="btn-goto-history" class="btn btn-ghost btn-xs" type="button">Historial</button>
           </div>
           <div id="dashboard-recent-list" class="timeline"></div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           TAB: DASHBOARD (RESUMEN DIARIO, SEMANAL Y MENSUAL CON GRÁFICAS)
+           ================================================================ -->
+      <section id="tab-analytics" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-head">
+            <h2>Dashboard de Elian</h2>
+            <button id="dash-today-btn" class="btn btn-secondary btn-xs" type="button">Actual</button>
+          </div>
+
+          <div class="segment-bar cols-3" role="tablist">
+            <button class="segment-btn active" type="button" data-dash-period="daily">Diario</button>
+            <button class="segment-btn" type="button" data-dash-period="weekly">Semanal</button>
+            <button class="segment-btn" type="button" data-dash-period="monthly">Mensual</button>
+          </div>
+
+          <div class="dash-range-bar">
+            <button id="dash-prev-btn" class="btn btn-ghost btn-sm" type="button">Anterior</button>
+            <div id="dash-range-label" class="dash-range-label">Hoy</div>
+            <button id="dash-next-btn" class="btn btn-ghost btn-sm" type="button">Siguiente</button>
+          </div>
+
+          <div class="dash-kpi-grid">
+            <div class="kpi-tile">
+              <div class="kpi-label">Sueño total</div>
+              <div id="dash-kpi-sleep" class="kpi-value num">0 min</div>
+              <div id="dash-kpi-sleep-sub" class="kpi-sub">Sin registros</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-label">Pipí y Caca</div>
+              <div id="dash-kpi-diapers" class="kpi-value num">0 / 0</div>
+              <div id="dash-kpi-diapers-sub" class="kpi-sub">0 pipí · 0 caca</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-label">Alimentación</div>
+              <div id="dash-kpi-feedings" class="kpi-value num">0</div>
+              <div id="dash-kpi-feedings-sub" class="kpi-sub">Sin tomas</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-label">Rutina e indicaciones</div>
+              <div id="dash-kpi-care" class="kpi-value num">0 / 0</div>
+              <div id="dash-kpi-care-sub" class="kpi-sub">Baño · Aseo · Dosis</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Gráfica de sueño</h2>
+            <span id="dash-sleep-chart-meta" class="card-meta">Horas dormidas</span>
+          </div>
+          <div class="chart-legend">
+            <span class="legend-item"><span class="legend-swatch swatch-sleep"></span>Horas de sueño</span>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="chart-sleep" aria-label="Gráfica de horas de sueño"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Gráfica de pipí y caca</h2>
+            <span id="dash-diaper-chart-meta" class="card-meta">Cantidad de registros</span>
+          </div>
+          <div class="chart-legend">
+            <span class="legend-item"><span class="legend-swatch swatch-pee"></span>Pipí</span>
+            <span class="legend-item"><span class="legend-swatch swatch-poop"></span>Caca</span>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="chart-diaper" aria-label="Gráfica de pipí y caca"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 id="dash-detail-title">Detalle del período</h2>
+          </div>
+          <div id="dash-detail-body"></div>
         </div>
       </section>
 
@@ -309,6 +394,7 @@
               <button type="button" class="chip selected" data-filter="all">Todos</button>
               <button type="button" class="chip" data-filter="feeding">Alimentación</button>
               <button type="button" class="chip" data-filter="diaper">Pañal</button>
+              <button type="button" class="chip" data-filter="sleep">Sueño</button>
               <button type="button" class="chip" data-filter="gas">Chanchos / Peos</button>
               <button type="button" class="chip" data-filter="routine">Baño / Aseo</button>
               <button type="button" class="chip" data-filter="dose">Indicaciones</button>
@@ -476,6 +562,7 @@
     <!-- Navegación inferior fija para móvil -->
     <nav class="bottom-nav" aria-label="Navegación principal">
       <button class="nav-tab active" data-tab="dashboard" type="button">Inicio</button>
+      <button class="nav-tab" data-tab="analytics" type="button">Dashboard</button>
       <button class="nav-tab" data-tab="schedules" type="button">Indicaciones</button>
       <button class="nav-tab" data-tab="history" type="button">Historial</button>
       <button id="nav-tab-settings" class="nav-tab" data-tab="settings" type="button">Ajustes</button>
@@ -545,8 +632,9 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script defer src="./js/schedule.js?v=20261225-6"></script>
-  <script defer src="./js/storage.js?v=20261225-6"></script>
-  <script defer src="./js/app.js?v=20261225-6"></script>
+  <script defer src="./js/schedule.js?v=20261225-7"></script>
+  <script defer src="./js/storage.js?v=20261225-7"></script>
+  <script defer src="./js/charts.js?v=20261225-7"></script>
+  <script defer src="./js/app.js?v=20261225-7"></script>
 </body>
 </html>

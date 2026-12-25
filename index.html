@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261225-8" />
+  <link rel="stylesheet" href="./styles.css?v=20261225-9" />
 </head>
 <body>
   <!-- ====================================================================
@@ -487,50 +487,6 @@
           </form>
         </div>
 
-        <!-- Alerta automática de próxima leche / fórmula -->
-        <div class="card">
-          <div class="card-head">
-            <h2>Alerta automática de alimentación</h2>
-          </div>
-          <p style="font-size:0.84rem; color:var(--text-secondary); margin:0 0 12px;">
-            Calcula la próxima toma de Elian desde el último registro y avisa antes de tiempo.
-          </p>
-          <form id="feeding-reminder-form">
-            <label class="checkbox-row">
-              <input id="set-feed-enabled" type="checkbox" checked />
-              Activar alerta automática de leche / fórmula
-            </label>
-            <div class="field-row" style="margin-top:8px;">
-              <div class="field">
-                <label for="set-feed-label">Tipo de aviso</label>
-                <select id="set-feed-label" class="input">
-                  <option value="tomar leche">Tomar leche</option>
-                  <option value="tomar fórmula">Tomar fórmula</option>
-                  <option value="tomar leche materna">Tomar leche materna</option>
-                  <option value="comer / papilla">Comer / papilla</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="set-feed-hours">Cada cuántas horas</label>
-                <input id="set-feed-hours" class="input num" type="number" min="1" max="12" step="0.5" value="3" />
-              </div>
-            </div>
-            <div class="notify-box" style="margin-top:8px;">
-              <div class="notify-box-label">¿Cuándo notificar antes de cada toma? (ej. 1 h antes y 30 min antes)</div>
-              <div id="feed-notify-chips" class="chip-group"></div>
-              <div class="custom-offset-row">
-                <input id="feed-custom-val" class="input num" type="number" min="1" max="12" placeholder="Ej. 20" />
-                <select id="feed-custom-unit" class="input">
-                  <option value="1">minutos antes</option>
-                  <option value="60">horas antes</option>
-                </select>
-                <button id="btn-add-feed-offset" class="btn btn-secondary btn-sm" type="button">Agregar</button>
-              </div>
-            </div>
-            <button class="btn btn-primary btn-block" type="submit">Guardar configuración</button>
-          </form>
-        </div>
-
         <!-- Recordatorios diarios con hora fija -->
         <div class="card">
           <div class="card-head">
@@ -659,9 +615,9 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script defer src="./js/schedule.js?v=20261225-8"></script>
-  <script defer src="./js/storage.js?v=20261225-8"></script>
-  <script defer src="./js/charts.js?v=20261225-8"></script>
-  <script defer src="./js/app.js?v=20261225-8"></script>
+  <script defer src="./js/schedule.js?v=20261225-9"></script>
+  <script defer src="./js/storage.js?v=20261225-9"></script>
+  <script defer src="./js/charts.js?v=20261225-9"></script>
+  <script defer src="./js/app.js?v=20261225-9"></script>
 </body>
 </html>

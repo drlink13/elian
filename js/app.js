@@ -40,19 +40,37 @@
     changeUserPasswordByAdmin,
     toggleUserActiveByAdmin,
     deleteUserByAdmin,
+    getDriveStatus,
+    getDriveAdminSetup,
+    saveDriveAdminConfig,
+    uploadPhotoToDrive,
+    getFullPhotoFromDrive,
+    deletePhotoFromDrive,
   } = CB.storage;
 
   const state = {
     user: null,
     data: null,
     caregivers: [],
+    driveStatus: { configured: false, folderUrl: '' },
+    driveAdminSetup: null,
     activeTab: 'dashboard',
+    historyView: 'logs',
     historyDate: getDateKey(new Date()),
     historyFilter: 'all',
     modalContext: null,
+    viewerPhotoId: null,
     clockTimer: null,
     unsubscribeRealtime: null,
     notifiedAlertIds: new Set(),
+  };
+
+  const PHOTO_CATEGORY_LABELS = {
+    recuerdo: 'Recuerdo',
+    feeding: 'Alimentación',
+    diaper: 'Pañal',
+    gas: 'Chanchos / Peos',
+    routine: 'Baño / Aseo',
   };
 
   const FEED_LABELS = {
@@ -112,11 +130,13 @@
     if (!state.user) return;
     if (!silent) setSyncStatus('Sincronizando...');
     try {
-      const [sharedData, caregivers] = await Promise.all([
+      const [sharedData, caregivers, driveStatus] = await Promise.all([
         fetchAllSharedData(),
         state.user.role === 'admin' ? listCaregivers() : Promise.resolve(state.caregivers),
+        getDriveStatus().catch(() => state.driveStatus),
       ]);
       state.data = sharedData;
+      state.driveStatus = driveStatus || { configured: false, folderUrl: '' };
       if (state.user.role === 'admin') {
         state.caregivers = caregivers;
       }
@@ -125,6 +145,20 @@
     } catch (err) {
       setSyncStatus('Sin conexión');
       if (!silent) showToast(err.message || 'Error al sincronizar');
+    }
+  }
+
+  async function loadAdminDriveSetup() {
+    if (state.user?.role !== 'admin') return;
+    try {
+      state.driveAdminSetup = await getDriveAdminSetup();
+      state.driveStatus = {
+        configured: Boolean(state.driveAdminSetup.configured),
+        folderUrl: state.driveAdminSetup.folderUrl || '',
+      };
+      renderAdminDriveCard();
+    } catch {
+      // Ignorar si no se puede cargar aún
     }
   }
 
@@ -174,6 +208,7 @@
 
     const isAdmin = user.role === 'admin';
     $('admin-users-card').classList.toggle('hidden', !isAdmin);
+    $('admin-drive-card').classList.toggle('hidden', !isAdmin);
     $('nav-tab-settings').textContent = isAdmin ? 'Gestión' : 'Ajustes';
 
     $('auth-screen').classList.add('hidden');
@@ -181,6 +216,7 @@
 
     initScheduleFormDefaults();
     await refreshFromCloud(false);
+    if (isAdmin) loadAdminDriveSetup();
     syncSettingsForms();
     switchTab('dashboard');
 
@@ -241,10 +277,14 @@
     } else if (tabName === 'history') {
       $('history-date').value = state.historyDate;
       renderHistory();
+      renderPhotosGallery();
     } else if (tabName === 'settings') {
       syncSettingsForms();
       renderFixedReminders();
-      if (state.user?.role === 'admin') renderAdminUsers();
+      if (state.user?.role === 'admin') {
+        renderAdminUsers();
+        loadAdminDriveSetup();
+      }
     } else {
       renderDashboard();
     }
@@ -258,8 +298,12 @@
     renderDashboard();
     renderSchedulesList();
     renderHistory();
+    renderPhotosGallery();
     renderFixedReminders();
-    if (state.user?.role === 'admin') renderAdminUsers();
+    if (state.user?.role === 'admin') {
+      renderAdminUsers();
+      renderAdminDriveCard();
+    }
   }
 
   function renderHeader() {
@@ -565,14 +609,16 @@
     routine[type].note = note;
 
     try {
+      let logId = null;
       await upsertDailyRoutine(dateKey, routine);
       const existing = state.data.logs.find(
         (l) => l.type === 'routine' && l.routineType === type && getDateKey(l.timestamp) === dateKey
       );
       if (existing) {
+        logId = existing.id;
         await updateLog(existing.id, { timestamp: timestampISO, note, caregiver: state.user.name });
       } else {
-        await insertLog(
+        const created = await insertLog(
           {
             type: 'routine',
             routineType: type,
@@ -582,11 +628,14 @@
           },
           state.user.id
         );
+        logId = created.id;
       }
       await refreshFromCloud(true);
       showToast(type === 'bath' ? 'Baño diario registrado' : 'Aseo diario registrado');
+      return logId;
     } catch (err) {
       showToast(err.message);
+      return null;
     }
   }
 
@@ -708,6 +757,21 @@
       }`;
     }
 
+    const attachedPhotos = (state.data?.photos || []).filter((p) => p.logId && p.logId === log.id);
+    const photosStripHtml =
+      attachedPhotos.length > 0
+        ? `<div class="log-photo-strip">
+            ${attachedPhotos
+              .map(
+                (p) => `
+              <button type="button" class="log-photo-thumb" data-open-photo="${p.id}" title="Ver foto en alta calidad">
+                <img src="${escapeHtml(p.thumbDataUrl)}" alt="${escapeHtml(p.caption || 'Foto de Elian')}" loading="lazy" />
+              </button>`
+              )
+              .join('')}
+          </div>`
+        : '';
+
     return `
       <article class="log-card type-${escapeHtml(log.type)}">
         <div class="log-top">
@@ -721,6 +785,7 @@
         </div>
         ${inlineControls}
         ${log.note ? `<div class="log-note">${escapeHtml(log.note)}</div>` : ''}
+        ${photosStripHtml}
         ${
           log.type !== 'dose'
             ? `<div class="log-footer-actions">
@@ -775,6 +840,32 @@
     `;
   }
 
+  function photoPickerHtml(required = false) {
+    const driveReady = Boolean(state.driveStatus?.configured);
+    return `
+      <div class="photo-upload-box">
+        <label for="modal-photo-file" style="display:block; font-size:0.82rem; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">
+          ${required ? 'Seleccionar foto (se guarda en Google Drive)' : 'Foto opcional (se guarda en Google Drive)'}
+        </label>
+        ${
+          !driveReady
+            ? `<div style="font-size:0.78rem; color:var(--warning); margin-bottom:8px;">Google Drive aún no está conectado. El administrador debe configurarlo en Gestión.</div>`
+            : ''
+        }
+        <input id="modal-photo-file" class="input" type="file" accept="image/*" ${required ? 'required' : ''} ${
+      !driveReady ? 'disabled' : ''
+    } />
+        <div id="modal-photo-preview" class="photo-upload-preview hidden">
+          <img id="modal-photo-preview-img" src="" alt="Vista previa" />
+          <div style="flex:1; min-width:0;">
+            <div id="modal-photo-name" style="font-size:0.8rem; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+            <button id="btn-clear-modal-photo" type="button" class="btn btn-ghost btn-xs" style="margin-top:4px;">Quitar foto</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function openLogModal(kind, options = {}) {
     const nowParts = toLocalDateTimeInputs(options.initialDate || new Date());
     state.modalContext = {
@@ -786,6 +877,7 @@
       diaperMode: 'pee',
       poopDetail: 'Normal',
       gasMode: 'burp',
+      selectedPhotoFile: null,
     };
 
     const titleEl = $('log-modal-title');
@@ -839,6 +931,7 @@
           <label for="modal-note">Nota opcional</label>
           <input id="modal-note" class="input" type="text" placeholder="Ej. Tomó tranquilo" />
         </div>
+        ${photoPickerHtml(false)}
       `;
     } else if (kind === 'diaper') {
       titleEl.textContent = 'Registrar pañal';
@@ -868,6 +961,7 @@
           <label for="modal-note">Nota opcional</label>
           <input id="modal-note" class="input" type="text" placeholder="Ej. Cambio con crema" />
         </div>
+        ${photoPickerHtml(false)}
       `;
     } else if (kind === 'gas') {
       titleEl.textContent = 'Registrar chanchos o peos';
@@ -887,6 +981,7 @@
           <label for="modal-note">Nota opcional</label>
           <input id="modal-note" class="input" type="text" placeholder="Ej. Después de comer" />
         </div>
+        ${photoPickerHtml(false)}
       `;
     } else if (kind === 'routine') {
       const isBath = options.routineType === 'bath';
@@ -902,6 +997,17 @@
           <input id="modal-note" class="input" type="text" value="${escapeHtml(existing.note || '')}" placeholder="${
         isBath ? 'Ej. Agua tibia, relajado' : 'Ej. Carita, cremita y ropa limpia'
       }" />
+        </div>
+        ${photoPickerHtml(false)}
+      `;
+    } else if (kind === 'photo') {
+      titleEl.textContent = 'Subir foto de Elian';
+      bodyEl.innerHTML = `
+        ${photoPickerHtml(true)}
+        ${timeFieldHtml(nowParts.date, nowParts.time, 'Fecha y hora de la foto')}
+        <div class="field">
+          <label for="modal-note">Descripción o recuerdo (opcional)</label>
+          <input id="modal-note" class="input" type="text" placeholder="Ej. Sonriendo después del baño" />
         </div>
       `;
     } else if (kind === 'edit-log-time') {
@@ -973,10 +1079,27 @@
       const timeStr = $('modal-time').value;
       const timestamp = combineDateTime(dateStr, timeStr).toISOString();
       const note = $('modal-note') ? $('modal-note').value.trim() : '';
+      const photoFile = ctx.selectedPhotoFile || null;
 
-      if (ctx.kind === 'feeding') {
+      if (ctx.kind === 'photo') {
+        if (!photoFile) {
+          showToast('Selecciona una foto para subir');
+          return;
+        }
+        submitBtn.textContent = 'Subiendo a Drive...';
+        await uploadPhotoToDrive({
+          file: photoFile,
+          category: 'recuerdo',
+          caption: note || 'Recuerdo de Elian',
+          logId: null,
+          takenAt: timestamp,
+        });
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast('Foto guardada en Google Drive');
+      } else if (ctx.kind === 'feeding') {
         const amount = $('modal-amount').value.trim();
-        await insertLog(
+        const created = await insertLog(
           {
             type: 'feeding',
             subType: ctx.subType,
@@ -989,13 +1112,23 @@
           },
           state.user.id
         );
+        if (photoFile) {
+          submitBtn.textContent = 'Subiendo foto...';
+          await uploadPhotoToDrive({
+            file: photoFile,
+            category: 'feeding',
+            caption: note || `${FEED_LABELS[ctx.subType] || 'Alimentación'}${amount ? ` · ${amount}` : ''}`,
+            logId: created.id,
+            takenAt: timestamp,
+          });
+        }
         closeLogModal();
         await refreshFromCloud(true);
-        showToast('Alimentación registrada');
+        showToast(photoFile ? 'Alimentación y foto guardadas' : 'Alimentación registrada');
       } else if (ctx.kind === 'diaper') {
         const pee = ctx.diaperMode === 'pee' || ctx.diaperMode === 'both';
         const poop = ctx.diaperMode === 'poop' || ctx.diaperMode === 'both';
-        await insertLog(
+        const created = await insertLog(
           {
             type: 'diaper',
             pee,
@@ -1007,13 +1140,23 @@
           },
           state.user.id
         );
+        if (photoFile) {
+          submitBtn.textContent = 'Subiendo foto...';
+          await uploadPhotoToDrive({
+            file: photoFile,
+            category: 'diaper',
+            caption: note || 'Registro de pañal',
+            logId: created.id,
+            takenAt: timestamp,
+          });
+        }
         closeLogModal();
         await refreshFromCloud(true);
-        showToast('Pañal registrado');
+        showToast(photoFile ? 'Pañal y foto guardados' : 'Pañal registrado');
       } else if (ctx.kind === 'gas') {
         const burp = ctx.gasMode === 'burp' || ctx.gasMode === 'both';
         const gas = ctx.gasMode === 'gas' || ctx.gasMode === 'both';
-        await insertLog(
+        const created = await insertLog(
           {
             type: 'gas',
             burp,
@@ -1024,12 +1167,34 @@
           },
           state.user.id
         );
+        if (photoFile) {
+          submitBtn.textContent = 'Subiendo foto...';
+          await uploadPhotoToDrive({
+            file: photoFile,
+            category: 'gas',
+            caption: note || 'Chanchos / peos',
+            logId: created.id,
+            takenAt: timestamp,
+          });
+        }
         closeLogModal();
         await refreshFromCloud(true);
-        showToast('Chanchos / peos registrados');
+        showToast(photoFile ? 'Registro y foto guardados' : 'Chanchos / peos registrados');
       } else if (ctx.kind === 'routine') {
+        const logId = await markRoutine(ctx.routineType, timestamp, note);
+        if (photoFile) {
+          submitBtn.textContent = 'Subiendo foto...';
+          await uploadPhotoToDrive({
+            file: photoFile,
+            category: 'routine',
+            caption: note || (ctx.routineType === 'bath' ? 'Baño diario' : 'Aseo diario'),
+            logId,
+            takenAt: timestamp,
+          });
+          await refreshFromCloud(true);
+          showToast('Rutina y foto guardadas en Drive');
+        }
         closeLogModal();
-        await markRoutine(ctx.routineType, timestamp, note);
       } else if (ctx.kind === 'edit-log-time') {
         const log = state.data.logs.find((l) => l.id === ctx.logId);
         if (log) {
@@ -1288,6 +1453,123 @@
     container.innerHTML = filtered.map(renderLogItemHtml).join('');
   }
 
+  function switchHistoryView(view) {
+    state.historyView = view === 'photos' ? 'photos' : 'logs';
+    $('seg-btn-logs').classList.toggle('active', state.historyView === 'logs');
+    $('seg-btn-photos').classList.toggle('active', state.historyView === 'photos');
+    $('history-logs-view').classList.toggle('hidden', state.historyView !== 'logs');
+    $('history-photos-view').classList.toggle('hidden', state.historyView !== 'photos');
+    $('history-today').classList.toggle('hidden', state.historyView !== 'logs');
+    if (state.historyView === 'photos') renderPhotosGallery();
+  }
+
+  function renderPhotosGallery() {
+    const photos = state.data?.photos || [];
+    $('seg-btn-photos').textContent = `Fotos (${photos.length})`;
+
+    const driveReady = Boolean(state.driveStatus?.configured);
+    $('photos-drive-notice').classList.toggle('hidden', driveReady);
+
+    const folderLink = $('link-open-drive-folder');
+    if (state.driveStatus?.folderUrl) {
+      folderLink.href = state.driveStatus.folderUrl;
+      folderLink.classList.remove('hidden');
+    } else {
+      folderLink.classList.add('hidden');
+    }
+
+    const grid = $('photos-gallery-grid');
+    if (photos.length === 0) {
+      grid.innerHTML = `
+        <div class="empty-state" style="grid-column: 1 / -1;">
+          <strong>Sin fotos guardadas aún</strong>
+          Sube una foto desde Registro rápido o adjúntala en cualquier actividad de Elian.
+        </div>
+      `;
+      return;
+    }
+
+    grid.innerHTML = photos
+      .map((p) => {
+        const catLabel = PHOTO_CATEGORY_LABELS[p.category] || 'Recuerdo';
+        return `
+          <button type="button" class="photo-tile" data-open-photo="${p.id}">
+            <img src="${escapeHtml(p.thumbDataUrl)}" alt="${escapeHtml(p.caption || 'Foto de Elian')}" loading="lazy" />
+            <div class="photo-tile-meta">
+              <strong>${escapeHtml(p.caption || catLabel)}</strong>
+              <span class="num">${formatShortDate(p.takenAt)} ${formatTime(p.takenAt)} · ${escapeHtml(p.caregiver)}</span>
+            </div>
+          </button>
+        `;
+      })
+      .join('');
+  }
+
+  async function openPhotoViewer(photoId) {
+    const photo = (state.data?.photos || []).find((p) => p.id === photoId);
+    if (!photo) return;
+
+    state.viewerPhotoId = photo.id;
+    const catLabel = PHOTO_CATEGORY_LABELS[photo.category] || 'Recuerdo';
+    $('photo-viewer-title').textContent = photo.caption || catLabel;
+    $('photo-viewer-img').src = photo.thumbDataUrl || '';
+    $('photo-viewer-status').textContent = 'Cargando alta calidad desde Google Drive...';
+    $('photo-viewer-meta').textContent = `${catLabel} · ${formatShortDate(photo.takenAt)} ${formatTime(
+      photo.takenAt
+    )} · Subida por ${photo.caregiver}`;
+
+    const driveLink = $('photo-viewer-drive-link');
+    if (photo.webViewLink) {
+      driveLink.href = photo.webViewLink;
+      driveLink.classList.remove('hidden');
+    } else {
+      driveLink.classList.add('hidden');
+    }
+
+    $('photo-viewer-backdrop').classList.remove('hidden');
+
+    try {
+      const full = await getFullPhotoFromDrive(photo.id);
+      if (state.viewerPhotoId === photo.id && full?.dataUrl) {
+        $('photo-viewer-img').src = full.dataUrl;
+        $('photo-viewer-status').textContent = 'Alta calidad cargada desde Google Drive.';
+      }
+    } catch {
+      if (state.viewerPhotoId === photo.id) {
+        $('photo-viewer-status').textContent = 'Mostrando vista previa (no se pudo cargar alta calidad ahora).';
+      }
+    }
+  }
+
+  function closePhotoViewer() {
+    $('photo-viewer-backdrop').classList.add('hidden');
+    state.viewerPhotoId = null;
+  }
+
+  function renderAdminDriveCard() {
+    if (state.user?.role !== 'admin') return;
+    const setup = state.driveAdminSetup;
+    const tag = $('admin-drive-status-tag');
+    const folderLink = $('admin-drive-folder-link');
+    const scriptPre = $('admin-drive-script-code');
+    const urlInput = $('drive-webhook-url');
+
+    if (!setup) return;
+
+    tag.textContent = setup.configured ? 'Conectado' : 'Pendiente';
+    tag.className = `status-tag ${setup.configured ? 'done' : 'pending'}`;
+    scriptPre.textContent = setup.scriptCode || '';
+    if (document.activeElement !== urlInput) {
+      urlInput.value = setup.webhookUrl || '';
+    }
+    if (setup.folderUrl) {
+      folderLink.href = setup.folderUrl;
+      folderLink.classList.remove('hidden');
+    } else {
+      folderLink.classList.add('hidden');
+    }
+  }
+
   // ==========================================================================
   // Tab 4: Gestión de Usuarios (Admin) y Recordatorios
   // ==========================================================================
@@ -1460,6 +1742,106 @@
         const parts = toLocalDateTimeInputs(d);
         $('modal-date').value = parts.date;
         $('modal-time').value = parts.time;
+        return;
+      }
+
+      if (e.target.closest('#btn-clear-modal-photo')) {
+        state.modalContext.selectedPhotoFile = null;
+        const inp = $('modal-photo-file');
+        if (inp) inp.value = '';
+        const prev = $('modal-photo-preview');
+        if (prev) prev.classList.add('hidden');
+      }
+    });
+
+    $('log-modal-body').addEventListener('change', (e) => {
+      if (e.target.id === 'modal-photo-file') {
+        const file = e.target.files?.[0] || null;
+        state.modalContext.selectedPhotoFile = file;
+        const prev = $('modal-photo-preview');
+        if (!file) {
+          if (prev) prev.classList.add('hidden');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = $('modal-photo-preview-img');
+          const nameEl = $('modal-photo-name');
+          if (img) img.src = reader.result;
+          if (nameEl) nameEl.textContent = file.name;
+          if (prev) prev.classList.remove('hidden');
+        };
+        reader.readAsDataURL(file);
+      }
+    });
+
+    // Visor de fotos y galería
+    document.querySelectorAll('[data-history-view]').forEach((btn) => {
+      btn.addEventListener('click', () => switchHistoryView(btn.dataset.historyView));
+    });
+
+    $('btn-upload-photo-gallery').addEventListener('click', () => openLogModal('photo'));
+    $('close-photo-viewer').addEventListener('click', closePhotoViewer);
+    $('photo-viewer-backdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'photo-viewer-backdrop') closePhotoViewer();
+    });
+
+    $('photo-viewer-delete').addEventListener('click', async () => {
+      const photoId = state.viewerPhotoId;
+      if (!photoId || !confirm('¿Eliminar esta foto de la bitácora y enviarla a la papelera de Google Drive?')) {
+        return;
+      }
+      const btn = $('photo-viewer-delete');
+      btn.disabled = true;
+      btn.textContent = 'Eliminando...';
+      try {
+        await deletePhotoFromDrive(photoId);
+        closePhotoViewer();
+        await refreshFromCloud(true);
+        showToast('Foto eliminada');
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Eliminar foto';
+      }
+    });
+
+    // Configuración de Google Drive (Solo Admin)
+    $('btn-copy-drive-script').addEventListener('click', async () => {
+      const code = state.driveAdminSetup?.scriptCode || $('admin-drive-script-code').textContent;
+      if (!code || code === 'Cargando...') {
+        showToast('Espera un segundo mientras se carga el código');
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(code);
+        showToast('Código de Google Apps Script copiado');
+      } catch {
+        showToast('Abre "Ver código Apps Script completo" para copiarlo manualmente');
+      }
+    });
+
+    $('admin-drive-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = $('btn-save-drive-config');
+      const webhookUrl = $('drive-webhook-url').value.trim();
+      btn.disabled = true;
+      btn.textContent = 'Probando conexión con Drive...';
+      try {
+        const res = await saveDriveAdminConfig(webhookUrl);
+        await loadAdminDriveSetup();
+        renderPhotosGallery();
+        if (res.configured) {
+          showToast(`Google Drive conectado (${res.folderName || 'Elian - Fotos'})`);
+        } else {
+          showToast('Conexión con Google Drive desactivada');
+        }
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Guardar y probar conexión';
       }
     });
 
@@ -1474,6 +1856,12 @@
       const alertBtn = e.target.closest('[data-alert-action]');
       if (alertBtn) {
         await handleAlertAction(alertBtn);
+        return;
+      }
+
+      const openPhotoBtn = e.target.closest('[data-open-photo]');
+      if (openPhotoBtn) {
+        openPhotoViewer(openPhotoBtn.dataset.openPhoto);
         return;
       }
 

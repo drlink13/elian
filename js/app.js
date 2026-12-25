@@ -33,6 +33,8 @@
     updateLog,
     deleteLog,
     upsertDailyRoutine,
+    updateHygieneItems,
+    extendPermanentSchedules,
     createScheduleWithDoses,
     updateDose,
     deleteSchedule,
@@ -146,7 +148,9 @@
         state.user.role === 'admin' ? listCaregivers() : Promise.resolve(state.caregivers),
         getDriveStatus().catch(() => state.driveStatus),
       ]);
-      state.data = sharedData;
+      // Extender automáticamente indicaciones permanentes si quedan menos de 3 días generados
+      const didExtend = await extendPermanentSchedules(sharedData.schedules).catch(() => false);
+      state.data = didExtend ? await fetchAllSharedData() : sharedData;
       state.driveStatus = driveStatus || { configured: false, folderUrl: '' };
       if (state.user.role === 'admin') {
         state.caregivers = caregivers;
@@ -1407,7 +1411,10 @@
     const isSingle = state.schedMode === 'single';
     const interval = isSingle ? 24 : Number($('sched-interval').value || 4);
     const mode = isSingle ? 'count' : $('sched-duration-mode').value;
-    const val = isSingle ? 1 : Number($('sched-duration-value').value || 1);
+    const isPermanent = !isSingle && mode === 'permanent';
+    const valWrap = $('sched-duration-value-wrap');
+    if (valWrap) valWrap.classList.toggle('hidden', isPermanent);
+    const val = isSingle ? 1 : isPermanent ? 7 : Number($('sched-duration-value').value || 1);
 
     $('sched-duration-label').textContent = mode === 'count' ? 'Cantidad de tomas' : 'Cantidad de días';
 
@@ -1420,7 +1427,7 @@
       return;
     }
 
-    const maxShow = 16;
+    const maxShow = isPermanent ? 12 : 16;
     const pills = doses
       .slice(0, maxShow)
       .map(
@@ -1430,7 +1437,9 @@
           )} ${formatTime(d.scheduledISO)}</span>`
       );
 
-    if (doses.length > maxShow) {
+    if (isPermanent) {
+      pills.push(`<span class="preview-pill">Permanente · continúa automáticamente cada día</span>`);
+    } else if (doses.length > maxShow) {
       pills.push(`<span class="preview-pill">+ ${doses.length - maxShow} más (total ${doses.length})</span>`);
     }
     previewEl.innerHTML = pills.join('');
@@ -1511,12 +1520,36 @@
     }
 
     const nowMs = Date.now();
+    const todayKey = getDateKey(new Date());
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowKey = getDateKey(tomorrow);
+
     container.innerHTML = schedules
       .map((sched) => {
-        const total = sched.doses.length;
-        const taken = sched.doses.filter((d) => d.status === 'taken').length;
-        const missed = sched.doses.filter((d) => d.status === 'missed').length;
+        const isPermanent = sched.durationMode === 'permanent';
+        const visibleDoses = isPermanent
+          ? sched.doses.filter((d) => {
+              const dk = getDateKey(d.scheduledISO);
+              return dk === todayKey || dk === tomorrowKey || (d.status === 'pending' && new Date(d.scheduledISO).getTime() < nowMs);
+            })
+          : sched.doses;
+
+        const statsDoses = isPermanent
+          ? sched.doses.filter((d) => getDateKey(d.scheduledISO) === todayKey)
+          : sched.doses;
+        const total = statsDoses.length;
+        const taken = statsDoses.filter((d) => d.status === 'taken').length;
+        const missed = statsDoses.filter((d) => d.status === 'missed').length;
         const pct = total > 0 ? Math.round((taken / total) * 100) : 0;
+
+        const modeDesc = isPermanent
+          ? `Permanente · Cada ${sched.intervalHours} h`
+          : sched.doses.length === 1
+          ? `Evento único · ${formatShortDate(sched.startISO)} ${formatTime(sched.startISO)}`
+          : `Cada ${sched.intervalHours} h · Inicio ${formatShortDate(sched.startISO)} ${formatTime(
+              sched.startISO
+            )}`;
 
         return `
           <article class="schedule-card">
@@ -1524,13 +1557,7 @@
               <div class="schedule-meta">
                 <h3>${escapeHtml(sched.name)}${sched.dosage ? ` · ${escapeHtml(sched.dosage)}` : ''}</h3>
                 <p class="num">
-                  ${
-                    sched.doses.length === 1
-                      ? `Evento único · ${formatShortDate(sched.startISO)} ${formatTime(sched.startISO)}`
-                      : `Cada ${sched.intervalHours} h · Inicio ${formatShortDate(sched.startISO)} ${formatTime(
-                          sched.startISO
-                        )}`
-                  } · Avisos: ${escapeHtml(formatOffsetsSummary(sched.notifyOffsets))}${
+                  ${modeDesc} · Avisos: ${escapeHtml(formatOffsetsSummary(sched.notifyOffsets))}${
           sched.notes ? ` · ${escapeHtml(sched.notes)}` : ''
         }
                 </p>
@@ -1542,7 +1569,9 @@
 
             <div class="progress-wrap">
               <div class="progress-info num">
-                <span>${taken} de ${total} tomadas${missed > 0 ? ` (${missed} no tomadas)` : ''}</span>
+                <span>${isPermanent ? 'Hoy: ' : ''}${taken} de ${total} tomadas${
+          missed > 0 ? ` (${missed} no tomadas)` : ''
+        }</span>
                 <span>${pct}%</span>
               </div>
               <div class="progress-track">
@@ -1551,7 +1580,9 @@
             </div>
 
             <div class="doses-list">
-              ${sched.doses.map((d) => renderDoseCardHtml(sched, d, nowMs, false)).join('')}
+              ${(visibleDoses.length > 0 ? visibleDoses : sched.doses.slice(0, 8))
+                .map((d) => renderDoseCardHtml(sched, d, nowMs, false))
+                .join('')}
             </div>
           </article>
         `;
@@ -2061,7 +2092,7 @@
         routine.hygiene.items[key] = !routine.hygiene.items[key];
         renderRoutineCards(todayKey);
         try {
-          await upsertDailyRoutine(todayKey, routine);
+          await updateHygieneItems(todayKey, routine.hygiene.items);
         } catch (err) {
           showToast(err.message);
           await refreshFromCloud(true);
@@ -2090,10 +2121,23 @@
             await deleteLog(id);
             if (targetLog.type === 'routine') {
               const dk = getDateKey(targetLog.timestamp);
+              const remainingSame = state.data.logs.find(
+                (l) =>
+                  l.id !== id &&
+                  l.type === 'routine' &&
+                  l.routineType === targetLog.routineType &&
+                  getDateKey(l.timestamp) === dk
+              );
               const r = ensureDayRoutine(state.data, dk);
-              r[targetLog.routineType].done = false;
-              r[targetLog.routineType].timestamp = null;
-              r[targetLog.routineType].note = '';
+              if (remainingSame) {
+                r[targetLog.routineType].done = true;
+                r[targetLog.routineType].timestamp = remainingSame.timestamp;
+                r[targetLog.routineType].note = remainingSame.note || '';
+              } else {
+                r[targetLog.routineType].done = false;
+                r[targetLog.routineType].timestamp = null;
+                r[targetLog.routineType].note = '';
+              }
               await upsertDailyRoutine(dk, r);
             }
             await refreshFromCloud(true);
@@ -2290,7 +2334,8 @@
       const startDate = $('sched-start-date').value;
       const startTime = $('sched-start-time').value;
       const durationMode = isSingle ? 'count' : $('sched-duration-mode').value;
-      const durationValue = isSingle ? 1 : Number($('sched-duration-value').value);
+      const isPermanent = !isSingle && durationMode === 'permanent';
+      const durationValue = isSingle ? 1 : isPermanent ? 7 : Number($('sched-duration-value').value);
       const notes = $('sched-notes').value.trim();
       const notifyOffsets = normalizeOffsets(state.schedNotifyOffsets, [30, 0]);
 
@@ -2327,6 +2372,8 @@
         showToast(
           isSingle
             ? `Evento guardado (avisos: ${formatOffsetsSummary(notifyOffsets)})`
+            : isPermanent
+            ? `Indicación permanente guardada (se renueva automáticamente)`
             : `Indicación guardada (${doses.length} tomas calculadas)`
         );
       } catch (err) {

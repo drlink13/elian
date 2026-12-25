@@ -239,13 +239,14 @@
 
             <div id="sched-duration-row" class="field-row">
               <div class="field">
-                <label for="sched-duration-mode">Duración por</label>
+                <label for="sched-duration-mode">Duración</label>
                 <select id="sched-duration-mode" class="input">
-                  <option value="days">Cantidad de días</option>
+                  <option value="permanent">Permanente (sin fecha de término)</option>
+                  <option value="days" selected>Cantidad de días</option>
                   <option value="count">Cantidad de tomas</option>
                 </select>
               </div>
-              <div class="field">
+              <div id="sched-duration-value-wrap" class="field">
                 <label for="sched-duration-value" id="sched-duration-label">Cantidad de días</label>
                 <input id="sched-duration-value" class="input num" type="number" min="1" max="60" value="1" required />
               </div>

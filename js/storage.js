@@ -155,13 +155,20 @@
   async function fetchAllSharedData() {
     const sb = getClient();
 
-    const [logsRes, routinesRes, schedsRes, dosesRes, settingsRes, photosRes] = await Promise.all([
+    const [logsRes, routinesRes, schedsRes, dosesRes, settingsRes, photosRes, notesRes] = await Promise.all([
       sb.from('care_logs').select('*').order('occurred_at', { ascending: false }).limit(500),
       sb.from('daily_routines').select('*'),
       sb.from('care_schedules').select('*').order('created_at', { ascending: false }),
       sb.from('care_doses').select('*').order('dose_index', { ascending: true }),
       sb.from('elian_settings').select('*').eq('id', 1).maybeSingle(),
       sb.from('elian_photos').select('*').order('taken_at', { ascending: false }).limit(200),
+      sb
+        .from('shared_notes')
+        .select('*')
+        .order('done', { ascending: true })
+        .order('pinned', { ascending: false })
+        .order('updated_at', { ascending: false })
+        .limit(200),
     ]);
 
     if (logsRes.error) throw new Error(logsRes.error.message);
@@ -170,6 +177,7 @@
     if (dosesRes.error) throw new Error(dosesRes.error.message);
     if (settingsRes.error) throw new Error(settingsRes.error.message);
     if (photosRes.error) throw new Error(photosRes.error.message);
+    if (notesRes.error) throw new Error(notesRes.error.message);
 
     const dailyRoutine = {};
     for (const r of routinesRes.data || []) {
@@ -253,6 +261,18 @@
       }
     }
 
+    const notes = (notesRes.data || []).map((n) => ({
+      id: n.id,
+      content: n.content,
+      category: n.category || 'recordatorio',
+      pinned: Boolean(n.pinned),
+      done: Boolean(n.done),
+      authorName: n.author_name || '',
+      updatedByName: n.updated_by_name || '',
+      createdAt: n.created_at,
+      updatedAt: n.updated_at,
+    }));
+
     const st = settingsRes.data || {};
     return {
       baby: BABY_PROFILE.name,
@@ -260,6 +280,7 @@
       dailyRoutine,
       schedules,
       photos,
+      notes,
       settings: {
         feedReminderEnabled: st.feed_reminder_enabled !== undefined ? Boolean(st.feed_reminder_enabled) : true,
         feedReminderLabel: st.feed_reminder_label || 'tomar leche',
@@ -476,6 +497,38 @@
     if (error) throw new Error(error.message);
   }
 
+  async function createSharedNote({ content, category, pinned, authorName, userId }) {
+    const sb = getClient();
+    const { error } = await sb.from('shared_notes').insert({
+      content: String(content || '').trim(),
+      category: ['recordatorio', 'compras', 'pediatra', 'nota'].includes(category) ? category : 'recordatorio',
+      pinned: Boolean(pinned),
+      done: false,
+      author_name: authorName,
+      created_by: userId || null,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async function updateSharedNote(noteId, patch) {
+    const sb = getClient();
+    const dbPatch = { updated_at: new Date().toISOString() };
+    if (patch.content !== undefined) dbPatch.content = String(patch.content).trim();
+    if (patch.category !== undefined) dbPatch.category = patch.category;
+    if (patch.pinned !== undefined) dbPatch.pinned = Boolean(patch.pinned);
+    if (patch.done !== undefined) dbPatch.done = Boolean(patch.done);
+    if (patch.updatedByName !== undefined) dbPatch.updated_by_name = patch.updatedByName;
+
+    const { error } = await sb.from('shared_notes').update(dbPatch).eq('id', noteId);
+    if (error) throw new Error(error.message);
+  }
+
+  async function deleteSharedNote(noteId) {
+    const sb = getClient();
+    const { error } = await sb.from('shared_notes').delete().eq('id', noteId);
+    if (error) throw new Error(error.message);
+  }
+
   async function updateSettings(settings) {
     const sb = getClient();
     const { error } = await sb
@@ -515,6 +568,7 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'elian_settings' }, trigger)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'caregivers' }, trigger)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'elian_photos' }, trigger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'shared_notes' }, trigger)
       .subscribe();
 
     return () => {
@@ -854,6 +908,9 @@
     createScheduleWithDoses,
     updateDose,
     deleteSchedule,
+    createSharedNote,
+    updateSharedNote,
+    deleteSharedNote,
     updateSettings,
     subscribeSharedChanges,
     listCaregivers,

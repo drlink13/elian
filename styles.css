@@ -769,6 +769,85 @@ button {
   border-top: 1px solid var(--warning-border);
 }
 
+/* ==========================================================================
+   Notas y Recordatorios en Conjunto (Compartidos)
+   ========================================================================== */
+.shared-note-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.shared-note-form textarea.input {
+  min-height: 68px;
+  resize: vertical;
+}
+
+.shared-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.shared-note-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-md);
+  padding: 12px 13px;
+}
+
+.shared-note-card.pinned {
+  background: var(--accent-soft);
+  border-color: var(--border-strong);
+  border-left-color: var(--blue-700);
+}
+
+.shared-note-card.done {
+  opacity: 0.72;
+  background: var(--bg-subtle);
+  border-left-color: var(--success);
+}
+
+.shared-note-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.shared-note-text {
+  font-size: 0.91rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+}
+
+.shared-note-card.done .shared-note-text {
+  text-decoration: line-through;
+  color: var(--text-secondary);
+}
+
+.shared-note-meta {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  margin-top: 6px;
+}
+
+.shared-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
 /* Rutina Diaria (Baño y Aseo) */
 .routine-stack {
   display: grid;

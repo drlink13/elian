@@ -127,6 +127,10 @@
               <strong>Nueva indicación</strong>
               <span>Pastillas o cuidados cada X horas</span>
             </button>
+            <button class="action-tile cat-photo full-span" data-quick="photo" type="button">
+              <strong>Subir foto de Elian</strong>
+              <span>Guardar recuerdo directo en Google Drive</span>
+            </button>
           </div>
         </div>
 
@@ -243,31 +247,49 @@
       </section>
 
       <!-- ================================================================
-           TAB 3: HISTORIAL POR FECHA
+           TAB 3: HISTORIAL Y GALERÍA DE FOTOS
            ================================================================ -->
       <section id="tab-history" class="tab-panel hidden">
         <div class="card">
           <div class="card-head">
-            <h2>Historial de Elian</h2>
+            <h2>Historial y fotos de Elian</h2>
             <button id="history-today" class="btn btn-secondary btn-xs" type="button">Ir a hoy</button>
           </div>
 
-          <div class="date-bar">
-            <button id="history-prev-day" class="btn btn-ghost btn-sm" type="button">Anterior</button>
-            <input id="history-date" class="input num" type="date" />
-            <button id="history-next-day" class="btn btn-ghost btn-sm" type="button">Siguiente</button>
+          <div class="segment-bar" role="tablist">
+            <button id="seg-btn-logs" class="segment-btn active" type="button" data-history-view="logs">Bitácora</button>
+            <button id="seg-btn-photos" class="segment-btn" type="button" data-history-view="photos">Fotos (0)</button>
           </div>
 
-          <div class="chip-group" id="history-filters" style="margin-bottom:14px;">
-            <button type="button" class="chip selected" data-filter="all">Todos</button>
-            <button type="button" class="chip" data-filter="feeding">Alimentación</button>
-            <button type="button" class="chip" data-filter="diaper">Pañal</button>
-            <button type="button" class="chip" data-filter="gas">Chanchos / Peos</button>
-            <button type="button" class="chip" data-filter="routine">Baño / Aseo</button>
-            <button type="button" class="chip" data-filter="dose">Indicaciones</button>
+          <div id="history-logs-view">
+            <div class="date-bar">
+              <button id="history-prev-day" class="btn btn-ghost btn-sm" type="button">Anterior</button>
+              <input id="history-date" class="input num" type="date" />
+              <button id="history-next-day" class="btn btn-ghost btn-sm" type="button">Siguiente</button>
+            </div>
+
+            <div class="chip-group" id="history-filters" style="margin-bottom:14px;">
+              <button type="button" class="chip selected" data-filter="all">Todos</button>
+              <button type="button" class="chip" data-filter="feeding">Alimentación</button>
+              <button type="button" class="chip" data-filter="diaper">Pañal</button>
+              <button type="button" class="chip" data-filter="gas">Chanchos / Peos</button>
+              <button type="button" class="chip" data-filter="routine">Baño / Aseo</button>
+              <button type="button" class="chip" data-filter="dose">Indicaciones</button>
+            </div>
+
+            <div id="history-timeline" class="timeline"></div>
           </div>
 
-          <div id="history-timeline" class="timeline"></div>
+          <div id="history-photos-view" class="hidden">
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+              <button id="btn-upload-photo-gallery" class="btn btn-primary btn-sm" type="button">Subir foto</button>
+              <a id="link-open-drive-folder" class="btn btn-secondary btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Abrir carpeta en Drive</a>
+            </div>
+            <div id="photos-drive-notice" class="hidden" style="font-size:0.82rem; color:var(--text-secondary); background:var(--bg-subtle); border:1px solid var(--border-hairline); border-radius:10px; padding:10px 12px; margin-bottom:12px;">
+              Para subir fotos, el administrador debe conectar su Google Drive en la pestaña Gestión.
+            </div>
+            <div id="photos-gallery-grid" class="photo-grid"></div>
+          </div>
         </div>
       </section>
 
@@ -312,6 +334,41 @@
               </div>
             </div>
             <button class="btn btn-primary btn-block" type="submit">Crear usuario</button>
+          </form>
+        </div>
+
+        <!-- Panel de Conexión con Google Drive (solo visible para Administrador) -->
+        <div id="admin-drive-card" class="card hidden">
+          <div class="card-head">
+            <h2>Google Drive (Fotos)</h2>
+            <span id="admin-drive-status-tag" class="status-tag pending">Pendiente</span>
+          </div>
+          <p style="font-size:0.83rem; color:var(--text-secondary); margin:0 0 10px;">
+            Las fotos que suban los cuidadores se guardan de forma privada en una carpeta <strong>Elian - Fotos</strong> dentro de tu Google Drive personal.
+          </p>
+          <ol class="drive-steps">
+            <li>Abre <strong>script.google.com</strong> con tu cuenta de Google y crea un proyecto nuevo.</li>
+            <li>Copia el código de abajo, pégalo reemplazando el contenido y guarda.</li>
+            <li>Haz clic en <strong>Implementar → Nueva implementación → Aplicación web</strong> (Ejecutar como: <strong>Yo</strong>, Acceso: <strong>Cualquier persona</strong>).</li>
+            <li>Autoriza Drive, copia la URL terminada en <strong>/exec</strong> y pégala aquí.</li>
+          </ol>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <button id="btn-copy-drive-script" class="btn btn-secondary btn-sm" type="button">Copiar código Apps Script</button>
+            <a id="admin-drive-folder-link" class="btn btn-ghost btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Ver carpeta en Drive</a>
+          </div>
+
+          <details style="margin-bottom:12px;">
+            <summary style="font-size:0.8rem; font-weight:700; color:var(--accent); cursor:pointer;">Ver código Apps Script completo</summary>
+            <pre id="admin-drive-script-code" class="code-box">Cargando...</pre>
+          </details>
+
+          <form id="admin-drive-form">
+            <div class="field">
+              <label for="drive-webhook-url">URL de Aplicación web de Google Apps Script</label>
+              <input id="drive-webhook-url" class="input" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+            </div>
+            <button id="btn-save-drive-config" class="btn btn-primary btn-block" type="submit">Guardar y probar conexión</button>
           </form>
         </div>
 
@@ -432,6 +489,28 @@
       <div id="login-alerts-content"></div>
       <div style="margin-top:14px;">
         <button id="ok-login-alerts" class="btn btn-primary btn-block" type="button">Entendido, ir al inicio</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================
+       MODAL: VISOR DE FOTO EN ALTA CALIDAD (DESDE GOOGLE DRIVE)
+       ==================================================================== -->
+  <div id="photo-viewer-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="photo-viewer-title">
+    <div class="modal">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <h3 id="photo-viewer-title">Foto de Elian</h3>
+        <button id="close-photo-viewer" class="close-btn" type="button">Cerrar</button>
+      </div>
+      <div class="photo-viewer-frame">
+        <img id="photo-viewer-img" src="" alt="Foto de Elian" />
+      </div>
+      <p id="photo-viewer-status" class="photo-viewer-status"></p>
+      <div id="photo-viewer-meta" style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:14px;"></div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <a id="photo-viewer-drive-link" class="btn btn-secondary btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none; flex:1;">Abrir en Google Drive</a>
+        <button id="photo-viewer-delete" class="btn btn-danger-soft btn-sm" type="button" style="flex:1;">Eliminar foto</button>
       </div>
     </div>
   </div>

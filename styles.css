@@ -1469,6 +1469,41 @@ button {
   margin-bottom: 14px;
 }
 
+.photo-picker-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.photo-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+
+.photo-picker-btn.camera {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.photo-picker-btn.gallery {
+  background: var(--bg-surface);
+  color: var(--accent);
+  border: 1px solid var(--border-strong);
+}
+
+.photo-picker-btn.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 .photo-upload-preview {
   margin-top: 10px;
   display: flex;

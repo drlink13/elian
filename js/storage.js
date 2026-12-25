@@ -128,6 +128,12 @@
     await sb.auth.signOut();
   }
 
+  async function getCurrentAccessToken() {
+    const sb = getClient();
+    const { data } = await sb.auth.getSession();
+    return data?.session?.access_token || null;
+  }
+
   // ==========================================================================
   // Lectura y Mapeo de Datos Compartidos de Elian
   // ==========================================================================
@@ -897,6 +903,7 @@
     saveTheme,
     loginUser,
     getActiveUser,
+    getCurrentAccessToken,
     clearSession,
     fetchAllSharedData,
     insertLog,

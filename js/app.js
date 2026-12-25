@@ -1,5 +1,5 @@
 // ==========================================================================
-// app.js — Controlador principal de Cuidado Bebé
+// app.js — Controlador principal de la bitácora compartida de Elian
 // ==========================================================================
 (function (global) {
   'use strict';
@@ -18,19 +18,26 @@
   } = CB.schedule;
 
   const {
-    loadAccountData,
-    saveAccountData,
+    BABY_PROFILE,
+    ensureInitialAdmin,
+    getUsers,
+    saveUsers,
+    loadSharedData,
+    saveSharedData,
     ensureDayRoutine,
-    registerAccount,
-    loginAccount,
-    loginDemoAccount,
-    updateAccountProfile,
+    getSavedTheme,
+    saveTheme,
+    loginUser,
     clearSession,
-    getActiveAccount,
+    getActiveUser,
+    createUserByAdmin,
+    changeUserPasswordByAdmin,
+    toggleUserActiveByAdmin,
+    deleteUserByAdmin,
   } = CB.storage;
 
   const state = {
-    account: null,
+    user: null,
     data: null,
     activeTab: 'dashboard',
     historyDate: getDateKey(new Date()),
@@ -41,11 +48,11 @@
   };
 
   const FEED_LABELS = {
-    formula: { label: 'Fórmula', icon: '🍼' },
-    pecho: { label: 'Leche materna (pecho)', icon: '🤱' },
-    extraida: { label: 'Leche extraída', icon: '🥛' },
-    comida: { label: 'Comida / Papilla', icon: '🥣' },
-    agua: { label: 'Agua', icon: '💧' },
+    formula: 'Fórmula',
+    pecho: 'Leche materna',
+    extraida: 'Leche extraída',
+    comida: 'Comida / Papilla',
+    agua: 'Agua',
   };
 
   const HYGIENE_ITEMS = [
@@ -76,129 +83,73 @@
     setTimeout(() => {
       el.style.opacity = '0';
       el.style.transform = 'translateY(6px)';
-      el.style.transition = 'opacity 0.25s, transform 0.25s';
-      setTimeout(() => el.remove(), 260);
-    }, 3000);
+      el.style.transition = 'opacity 0.22s, transform 0.22s';
+      setTimeout(() => el.remove(), 230);
+    }, 2800);
   }
 
   function persist() {
-    if (state.account && state.data) {
-      saveAccountData(state.account.id, state.data);
+    if (state.data) {
+      saveSharedData(state.data);
     }
-  }
-
-  function formatBabyAge(dobStr) {
-    if (!dobStr) return 'Bebé';
-    const dob = new Date(`${dobStr}T00:00:00`);
-    const now = new Date();
-    const diffDays = Math.floor((now - dob) / 86400000);
-    if (Number.isNaN(diffDays) || diffDays < 0) return 'Bebé';
-    if (diffDays < 30) return `${diffDays} días`;
-    const months = Math.floor(diffDays / 30.4375);
-    if (months < 24) return months === 1 ? '1 mes' : `${months} meses`;
-    const years = Math.floor(months / 12);
-    const remMonths = months % 12;
-    return remMonths > 0 ? `${years}a ${remMonths}m` : `${years} años`;
   }
 
   function applyTheme(theme) {
     const isNight = theme === 'night';
     document.documentElement.setAttribute('data-theme', isNight ? 'night' : 'day');
     const btn = $('btn-toggle-theme');
-    if (btn) btn.textContent = isNight ? '☀️' : '🌙';
+    if (btn) btn.textContent = isNight ? 'Día' : 'Noche';
   }
 
   // ==========================================================================
-  // Autenticación
+  // Autenticación (Solo usuarios autorizados)
   // ==========================================================================
   function initAuthEvents() {
-    const tabLogin = $('tab-login-btn');
-    const tabReg = $('tab-register-btn');
     const loginForm = $('login-form');
-    const regForm = $('register-form');
     const errBox = $('auth-error');
 
     function showError(msg) {
       errBox.textContent = msg;
       errBox.classList.remove('hidden');
     }
+
     function clearError() {
       errBox.textContent = '';
       errBox.classList.add('hidden');
     }
 
-    tabLogin.addEventListener('click', () => {
-      clearError();
-      tabLogin.classList.add('active');
-      tabReg.classList.remove('active');
-      tabLogin.setAttribute('aria-selected', 'true');
-      tabReg.setAttribute('aria-selected', 'false');
-      loginForm.classList.remove('hidden');
-      regForm.classList.add('hidden');
-    });
-
-    tabReg.addEventListener('click', () => {
-      clearError();
-      tabReg.classList.add('active');
-      tabLogin.classList.remove('active');
-      tabReg.setAttribute('aria-selected', 'true');
-      tabLogin.setAttribute('aria-selected', 'false');
-      regForm.classList.remove('hidden');
-      loginForm.classList.add('hidden');
-    });
-
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       clearError();
       try {
-        const email = $('login-email').value;
+        const username = $('login-username').value;
         const password = $('login-password').value;
-        const account = await loginAccount(email, password);
-        enterApp(account, true);
+        const user = await loginUser(username, password);
+        enterApp(user, true);
       } catch (err) {
         showError(err.message);
       }
-    });
-
-    regForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      clearError();
-      try {
-        const account = await registerAccount({
-          name: $('reg-name').value,
-          babyName: $('reg-baby').value,
-          babyDob: $('reg-dob').value,
-          email: $('reg-email').value,
-          password: $('reg-password').value,
-        });
-        enterApp(account, true);
-        showToast(`¡Bienvenido/a, ${account.name}!`);
-      } catch (err) {
-        showError(err.message);
-      }
-    });
-
-    $('demo-login-btn').addEventListener('click', async () => {
-      clearError();
-      const demoAccount = await loginDemoAccount();
-      enterApp(demoAccount, true);
-      showToast('Sesión demo iniciada con alertas activas');
     });
   }
 
-  function enterApp(account, showLoginAlerts = false) {
-    state.account = account;
-    state.data = loadAccountData(account.id);
+  function enterApp(user, showLoginAlerts = false) {
+    state.user = user;
+    state.data = loadSharedData();
     state.historyDate = getDateKey(new Date());
     state.notifiedAlertIds.clear();
 
-    applyTheme(state.data.settings.theme || 'day');
+    applyTheme(getSavedTheme());
 
     $('auth-screen').classList.add('hidden');
     $('app-screen').classList.remove('hidden');
 
+    const isAdmin = user.role === 'admin';
+    $('admin-users-card').classList.toggle('hidden', !isAdmin);
+    $('nav-tab-settings').textContent = isAdmin ? 'Gestión' : 'Ajustes';
+
     initScheduleFormDefaults();
     syncSettingsForms();
+    switchTab('dashboard');
     renderAll();
 
     if (state.clockTimer) clearInterval(state.clockTimer);
@@ -219,7 +170,7 @@
       state.clockTimer = null;
     }
     clearSession();
-    state.account = null;
+    state.user = null;
     state.data = null;
     $('app-screen').classList.add('hidden');
     $('auth-screen').classList.remove('hidden');
@@ -248,9 +199,11 @@
     } else if (tabName === 'settings') {
       syncSettingsForms();
       renderFixedReminders();
+      if (state.user?.role === 'admin') renderAdminUsers();
     } else {
       renderDashboard();
     }
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   function renderAll() {
@@ -260,23 +213,22 @@
     renderSchedulesList();
     renderHistory();
     renderFixedReminders();
+    if (state.user?.role === 'admin') renderAdminUsers();
   }
 
   function renderHeader() {
-    const acc = state.account;
-    if (!acc) return;
-    $('header-baby-name').textContent = acc.babyName || 'Mi Bebé';
-    $('header-baby-age').textContent = formatBabyAge(acc.babyDob);
-    $('header-user-name').textContent = acc.name;
+    if (!state.user) return;
+    $('header-user-name').textContent = state.user.name;
+    $('header-role-tag').textContent = state.user.role === 'admin' ? 'Admin' : 'Cuidador';
     $('header-today-date').textContent = new Date().toLocaleDateString('es-CL', {
-      weekday: 'long',
+      weekday: 'short',
       day: 'numeric',
-      month: 'long',
+      month: 'short',
     });
   }
 
   // ==========================================================================
-  // Alertas en Vivo y Modal de Alertas al Iniciar Sesión
+  // Alertas en Vivo y Resumen al Iniciar Sesión
   // ==========================================================================
   function renderLiveAlerts() {
     if (!state.data) return;
@@ -285,13 +237,16 @@
 
     const alerts = computeUpcomingAlerts(state.data, now);
     const badge = $('alerts-badge');
-    const urgentOrSoonCount = alerts.filter((a) => a.severity === 'urgent' || a.severity === 'soon').length;
+    const alertsBtn = $('btn-open-alerts');
+    const urgentOrSoon = alerts.filter((a) => a.severity === 'urgent' || a.severity === 'soon').length;
 
     if (alerts.length > 0) {
-      badge.textContent = urgentOrSoonCount > 0 ? urgentOrSoonCount : alerts.length;
+      badge.textContent = urgentOrSoon > 0 ? urgentOrSoon : alerts.length;
       badge.classList.remove('hidden');
+      alertsBtn.classList.add('has-alert');
     } else {
       badge.classList.add('hidden');
+      alertsBtn.classList.remove('has-alert');
     }
 
     if ('Notification' in window && Notification.permission === 'granted') {
@@ -299,11 +254,11 @@
         if (a.diffMin <= 20 && !state.notifiedAlertIds.has(a.id)) {
           state.notifiedAlertIds.add(a.id);
           try {
-            new Notification(`Cuidado Bebé — ${state.account.babyName}`, {
+            new Notification(`${BABY_PROFILE.name} — Recordatorio`, {
               body: `${a.title}\n${a.subtitle}`,
             });
           } catch {
-            // Ignorar si no es compatible en el entorno actual
+            // Ignorar si no es soportado en el entorno actual
           }
         }
       }
@@ -311,7 +266,7 @@
 
     const listEl = $('live-alerts-list');
     if (alerts.length === 0) {
-      listEl.innerHTML = `<div class="alert-empty">✅ Todo al día por ahora. No hay eventos atrasados ni próximos inmediatos.</div>`;
+      listEl.innerHTML = `<div class="alert-empty">Sin eventos atrasados ni próximos por ahora.</div>`;
       return;
     }
 
@@ -319,46 +274,41 @@
       .slice(0, 5)
       .map(
         (a) => `
-        <div class="alert-item ${a.severity}">
-          <div class="alert-info">
-            <div class="alert-icon">${a.icon}</div>
-            <div class="alert-text">
-              <strong>${escapeHtml(a.title)}</strong>
-              <span>${escapeHtml(a.subtitle)}</span>
-            </div>
+        <div class="alert-row ${a.severity}">
+          <div class="alert-copy">
+            <strong>${escapeHtml(a.title)}</strong>
+            <span class="num">${escapeHtml(a.subtitle)}</span>
           </div>
-          <div class="alert-actions">
-            <button
-              type="button"
-              class="btn-alert-white"
-              data-alert-action="${a.actionType}"
-              data-schedule-id="${a.scheduleId || ''}"
-              data-dose-id="${a.doseId || ''}"
-              data-reminder-id="${a.reminderId || ''}"
-            >${escapeHtml(a.actionLabel)}</button>
-          </div>
+          <button
+            type="button"
+            class="btn-alert-cta"
+            data-alert-action="${a.actionType}"
+            data-schedule-id="${a.scheduleId || ''}"
+            data-dose-id="${a.doseId || ''}"
+            data-reminder-id="${a.reminderId || ''}"
+          >${escapeHtml(a.actionLabel)}</button>
         </div>`
       )
       .join('');
   }
 
   function openLoginAlertsModal() {
-    if (!state.data || !state.account) return;
+    if (!state.data || !state.user) return;
     const now = new Date();
     const alerts = computeUpcomingAlerts(state.data, now);
     const todayKey = getDateKey(now);
     const routine = ensureDayRoutine(state.data, todayKey);
 
-    $('login-alerts-greeting').textContent = `¡Hola, ${state.account.name}! Esto es lo que toca pronto para ${state.account.babyName} (${formatTime(now)}):`;
+    $('login-alerts-greeting').textContent = `Hola, ${state.user.name}. Resumen para ${BABY_PROFILE.name} a las ${formatTime(now)}:`;
 
     const itemsHtml = [];
 
     for (const a of alerts) {
       itemsHtml.push(`
         <div class="login-alert-row ${a.severity}">
-          <div style="flex:1; min-width: 190px;">
-            <div style="font-weight:800; font-size:0.93rem;">${a.icon} ${escapeHtml(a.title)}</div>
-            <div style="font-size:0.8rem; color: var(--text-secondary); margin-top:2px;">${escapeHtml(a.subtitle)}</div>
+          <div style="flex:1; min-width:170px;">
+            <div style="font-weight:800; font-size:0.9rem;">${escapeHtml(a.title)}</div>
+            <div class="num" style="font-size:0.78rem; color:var(--text-secondary); margin-top:2px;">${escapeHtml(a.subtitle)}</div>
           </div>
           <button
             type="button"
@@ -377,10 +327,10 @@
       itemsHtml.push(`
         <div class="login-alert-row">
           <div style="flex:1;">
-            <div style="font-weight:800; font-size:0.9rem;">🛁 Baño diario pendiente</div>
-            <div style="font-size:0.79rem; color: var(--text-secondary);">Aún no se registra el baño de hoy.</div>
+            <div style="font-weight:800; font-size:0.89rem;">Baño diario pendiente</div>
+            <div style="font-size:0.78rem; color:var(--text-secondary);">Aún no registrado hoy.</div>
           </div>
-          <button type="button" class="btn btn-secondary btn-xs" data-quick-routine-modal="bath">Marcar ahora</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-quick-routine-modal="bath">Marcar hecho</button>
         </div>
       `);
     }
@@ -389,20 +339,19 @@
       itemsHtml.push(`
         <div class="login-alert-row">
           <div style="flex:1;">
-            <div style="font-weight:800; font-size:0.9rem;">🧼 Aseo diario pendiente</div>
-            <div style="font-size:0.79rem; color: var(--text-secondary);">Aún no se registra el aseo diario de hoy.</div>
+            <div style="font-weight:800; font-size:0.89rem;">Aseo diario pendiente</div>
+            <div style="font-size:0.78rem; color:var(--text-secondary);">Aún no registrado hoy.</div>
           </div>
-          <button type="button" class="btn btn-secondary btn-xs" data-quick-routine-modal="hygiene">Marcar ahora</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-quick-routine-modal="hygiene">Marcar hecho</button>
         </div>
       `);
     }
 
     if (itemsHtml.length === 0) {
       itemsHtml.push(`
-        <div class="empty-state" style="padding: 20px;">
-          <div class="empty-emoji">🌟</div>
-          <strong>¡Todo al día!</strong>
-          <p style="margin:6px 0 0; font-size:0.86rem;">No tienes alertas pendientes en este momento.</p>
+        <div class="empty-state">
+          <strong>Todo al día</strong>
+          No hay eventos atrasados ni pendientes inmediatos para ${BABY_PROFILE.name}.
         </div>
       `);
     }
@@ -432,14 +381,14 @@
         rem.lastCompletedDate = getDateKey(new Date());
         persist();
         renderAll();
-        showToast(`Recordatorio "${rem.title}" marcado como listo`);
+        showToast(`Recordatorio "${rem.title}" completado`);
         if (fromModal) openLoginAlertsModal();
       }
     }
   }
 
   // ==========================================================================
-  // Tab 1: Dashboard
+  // Tab 1: Inicio
   // ==========================================================================
   function renderDashboard() {
     if (!state.data) return;
@@ -451,7 +400,7 @@
     const feedings = todayLogs.filter((l) => l.type === 'feeding');
     $('kpi-feedings').textContent = feedings.length;
     $('kpi-feedings-sub').textContent =
-      feedings.length > 0 ? `Última a las ${formatTime(feedings[0].timestamp)}` : 'Sin tomas hoy';
+      feedings.length > 0 ? `Última ${formatTime(feedings[0].timestamp)}` : 'Sin tomas';
 
     const diapers = todayLogs.filter((l) => l.type === 'diaper');
     const peeCount = diapers.filter((d) => d.pee).length;
@@ -464,20 +413,20 @@
     $('kpi-routine').textContent = `${doneRoutine} / 2`;
     $('kpi-routine-sub').textContent =
       doneRoutine === 2
-        ? 'Baño y aseo listos ✓'
+        ? 'Completada'
         : doneRoutine === 1
         ? routine.bath.done
-          ? 'Falta aseo diario'
-          : 'Falta baño diario'
-        : 'Baño y aseo pendientes';
+          ? 'Falta aseo'
+          : 'Falta baño'
+        : 'Pendiente';
 
     const todayDoses = getDosesForDate(todayKey);
     const takenToday = todayDoses.filter((x) => x.dose.status === 'taken').length;
     $('kpi-meds').textContent = `${takenToday} / ${todayDoses.length}`;
     $('kpi-meds-sub').textContent =
       todayDoses.length === 0
-        ? 'Sin indicaciones hoy'
-        : `${todayDoses.filter((x) => x.dose.status === 'pending').length} pendientes hoy`;
+        ? 'Sin dosis'
+        : `${todayDoses.filter((x) => x.dose.status === 'pending').length} pendientes`;
 
     renderRoutineCards(todayKey);
     renderDashboardDoses();
@@ -501,64 +450,58 @@
           type="button"
           class="subcheck-chip ${checked ? 'checked' : ''}"
           data-hygiene-item="${item.key}"
-        >${checked ? '✓ ' : ''}${item.label}</button>
+        >${item.label}</button>
       `;
     }).join('');
 
     $('routine-grid').innerHTML = `
-      <div class="routine-card ${bath.done ? 'done' : ''}">
+      <div class="routine-box ${bath.done ? 'done' : ''}">
         <div class="routine-top">
-          <div class="routine-title">
-            <div class="routine-emoji">🛁</div>
-            <div>
-              <h4>Baño diario</h4>
-              <p>${
-                bath.done
-                  ? `Realizado a las ${formatTime(bath.timestamp)}${bath.note ? ` · ${escapeHtml(bath.note)}` : ''}`
-                  : 'Aún no registrado hoy'
-              }</p>
-            </div>
+          <div>
+            <h3>Baño diario</h3>
+            <p class="num">${
+              bath.done
+                ? `Realizado a las ${formatTime(bath.timestamp)}${bath.note ? ` · ${escapeHtml(bath.note)}` : ''}`
+                : 'Aún no registrado hoy'
+            }</p>
           </div>
-          <span class="status-pill ${bath.done ? 'done' : 'pending'}">
-            ${bath.done ? '✓ Hecho' : 'Pendiente'}
+          <span class="status-tag ${bath.done ? 'done' : 'pending'}">
+            ${bath.done ? 'Realizado' : 'Pendiente'}
           </span>
         </div>
         <div class="routine-actions">
           ${
             bath.done
-              ? `<button type="button" class="btn btn-ghost btn-xs" data-routine-custom="bath">🕒 Cambiar hora / nota</button>
+              ? `<button type="button" class="btn btn-ghost btn-xs" data-routine-custom="bath">Cambiar hora</button>
                  <button type="button" class="btn btn-danger-soft btn-xs" data-routine-undo="bath">Desmarcar</button>`
-              : `<button type="button" class="btn btn-primary btn-sm" data-routine-now="bath">✓ Marcar hecho ahora</button>
-                 <button type="button" class="btn btn-secondary btn-sm" data-routine-custom="bath">🕒 Otra hora</button>`
+              : `<button type="button" class="btn btn-primary btn-sm" data-routine-now="bath">Marcar hecho ahora</button>
+                 <button type="button" class="btn btn-secondary btn-sm" data-routine-custom="bath">Elegir hora</button>`
           }
         </div>
       </div>
 
-      <div class="routine-card ${hygiene.done ? 'done' : ''}">
+      <div class="routine-box ${hygiene.done ? 'done' : ''}">
         <div class="routine-top">
-          <div class="routine-title">
-            <div class="routine-emoji">🧼</div>
-            <div>
-              <h4>Aseo diario</h4>
-              <p>${
-                hygiene.done
-                  ? `Realizado a las ${formatTime(hygiene.timestamp)}${hygiene.note ? ` · ${escapeHtml(hygiene.note)}` : ''}`
-                  : 'Aún no registrado hoy'
-              }</p>
-            </div>
+          <div>
+            <h3>Aseo diario</h3>
+            <p class="num">${
+              hygiene.done
+                ? `Realizado a las ${formatTime(hygiene.timestamp)}${hygiene.note ? ` · ${escapeHtml(hygiene.note)}` : ''}`
+                : 'Aún no registrado hoy'
+            }</p>
           </div>
-          <span class="status-pill ${hygiene.done ? 'done' : 'pending'}">
-            ${hygiene.done ? '✓ Hecho' : 'Pendiente'}
+          <span class="status-tag ${hygiene.done ? 'done' : 'pending'}">
+            ${hygiene.done ? 'Realizado' : 'Pendiente'}
           </span>
         </div>
         <div class="subchecks">${hygieneChipsHtml}</div>
         <div class="routine-actions">
           ${
             hygiene.done
-              ? `<button type="button" class="btn btn-ghost btn-xs" data-routine-custom="hygiene">🕒 Cambiar hora / nota</button>
+              ? `<button type="button" class="btn btn-ghost btn-xs" data-routine-custom="hygiene">Cambiar hora</button>
                  <button type="button" class="btn btn-danger-soft btn-xs" data-routine-undo="hygiene">Desmarcar</button>`
-              : `<button type="button" class="btn btn-primary btn-sm" data-routine-now="hygiene">✓ Marcar hecho ahora</button>
-                 <button type="button" class="btn btn-secondary btn-sm" data-routine-custom="hygiene">🕒 Otra hora</button>`
+              : `<button type="button" class="btn btn-primary btn-sm" data-routine-now="hygiene">Marcar hecho ahora</button>
+                 <button type="button" class="btn btn-secondary btn-sm" data-routine-custom="hygiene">Elegir hora</button>`
           }
         </div>
       </div>
@@ -578,7 +521,7 @@
     if (existing) {
       existing.timestamp = timestampISO;
       existing.note = note;
-      existing.caregiver = state.account.name;
+      existing.caregiver = state.user.name;
     } else {
       state.data.logs.push({
         id: uid('log'),
@@ -586,12 +529,12 @@
         routineType: type,
         timestamp: timestampISO,
         note,
-        caregiver: state.account.name,
+        caregiver: state.user.name,
       });
     }
     persist();
     renderAll();
-    showToast(type === 'bath' ? '🛁 Baño diario registrado' : '🧼 Aseo diario registrado');
+    showToast(type === 'bath' ? 'Baño diario registrado' : 'Aseo diario registrado');
   }
 
   function undoRoutine(type) {
@@ -629,8 +572,8 @@
 
     if (items.length === 0) {
       container.innerHTML = `
-        <div class="empty-state" style="grid-column: 1 / -1; padding: 18px;">
-          No hay indicaciones programadas para hoy. Agrega una en <strong>Indicaciones</strong> (ej. pastilla cada 4 horas).
+        <div class="empty-state" style="grid-column: 1 / -1;">
+          Sin indicaciones programadas para hoy. Agrega una en la pestaña Indicaciones.
         </div>
       `;
       return;
@@ -645,9 +588,8 @@
     if (todayLogs.length === 0) {
       container.innerHTML = `
         <div class="empty-state">
-          <div class="empty-emoji">🍼</div>
-          <strong>Aún no hay registros hoy</strong>
-          <p style="margin:4px 0 0; font-size:0.85rem;">Usa los botones de arriba para registrar leche, pañal, chanchos o peos.</p>
+          <strong>Sin registros hoy</strong>
+          Usa los botones de Registro rápido para comenzar.
         </div>
       `;
       return;
@@ -660,81 +602,72 @@
   // ==========================================================================
   function gasStateLabel(kind, value) {
     const name = kind === 'burp' ? 'Chanchos' : 'Peos';
-    if (value === 'yes') return `✓ ${name}: Sí`;
-    if (value === 'no') return `✕ ${name}: No`;
-    return `⏳ ${name}: Pendiente (tocar)`;
+    if (value === 'yes') return `${name}: Sí`;
+    if (value === 'no') return `${name}: No`;
+    return `${name}: Pendiente`;
   }
 
   function renderLogItemHtml(log) {
-    let icon = '📝';
     let title = 'Registro';
     let extraMeta = '';
     let inlineControls = '';
 
     if (log.type === 'feeding') {
-      const info = FEED_LABELS[log.subType] || { label: 'Alimentación', icon: '🍼' };
-      icon = info.icon;
-      title = `${info.label}${log.amount ? ` · ${escapeHtml(log.amount)}` : ''}`;
+      const label = FEED_LABELS[log.subType] || 'Alimentación';
+      title = `${label}${log.amount ? ` · ${escapeHtml(log.amount)}` : ''}`;
 
       const burpClass = log.burp === 'yes' ? 'yes' : log.burp === 'no' ? 'no' : '';
       const gasClass = log.gas === 'yes' ? 'yes' : log.gas === 'no' ? 'no' : '';
       inlineControls = `
         <div class="inline-gas-pills">
-          <button type="button" class="gas-toggle-pill ${burpClass}" data-cycle-gas="burp" data-log-id="${log.id}" title="Toca para cambiar estado de chanchos">
+          <button type="button" class="gas-pill ${burpClass}" data-cycle-gas="burp" data-log-id="${log.id}">
             ${gasStateLabel('burp', log.burp)}
           </button>
-          <button type="button" class="gas-toggle-pill ${gasClass}" data-cycle-gas="gas" data-log-id="${log.id}" title="Toca para cambiar estado de peos">
+          <button type="button" class="gas-pill ${gasClass}" data-cycle-gas="gas" data-log-id="${log.id}">
             ${gasStateLabel('gas', log.gas)}
           </button>
         </div>
       `;
     } else if (log.type === 'diaper') {
-      icon = '🧷';
       if (log.pee && log.poop) title = 'Pañal: Pipí y Caca';
-      else if (log.poop) title = 'Pañal: Hizo Caca';
-      else title = 'Pañal: Hizo Pipí';
+      else if (log.poop) title = 'Pañal: Caca';
+      else title = 'Pañal: Pipí';
       if (log.poop && log.poopDetail) {
-        extraMeta = `<span>· ${escapeHtml(log.poopDetail)}</span>`;
+        extraMeta = ` · ${escapeHtml(log.poopDetail)}`;
       }
     } else if (log.type === 'gas') {
-      icon = '💨';
-      if (log.burp && log.gas) title = 'Se tiró chanchos y peos';
-      else if (log.burp) title = 'Se tiró chanchos (eructos)';
-      else title = 'Se tiró peos (gases)';
+      if (log.burp && log.gas) title = 'Chanchos y peos';
+      else if (log.burp) title = 'Chanchos (eructos)';
+      else title = 'Peos (gases)';
     } else if (log.type === 'routine') {
-      icon = log.routineType === 'bath' ? '🛁' : '🧼';
-      title = log.routineType === 'bath' ? 'Baño diario realizado' : 'Aseo diario realizado';
+      title = log.routineType === 'bath' ? 'Baño diario' : 'Aseo diario';
     } else if (log.type === 'dose') {
-      icon = '💊';
       title = `${escapeHtml(log.name)}${log.dosage ? ` (${escapeHtml(log.dosage)})` : ''} — ${
-        log.status === 'taken' ? 'Tomada ✓' : 'No tomada ✕'
+        log.status === 'taken' ? 'Tomada' : 'No tomada'
       }`;
     }
 
     return `
-      <article class="log-item">
-        <div class="log-left">
-          <div class="log-badge-icon">${icon}</div>
-          <div class="log-content">
-            <h4>${title}</h4>
-            <div class="log-meta">
-              <strong>🕒 ${formatTime(log.timestamp)}</strong>
-              <span>· ${formatShortDate(log.timestamp)}</span>
-              ${extraMeta}
-              ${log.caregiver ? `<span>· Por ${escapeHtml(log.caregiver)}</span>` : ''}
-            </div>
-            ${inlineControls}
-            ${log.note ? `<div class="log-note">${escapeHtml(log.note)}</div>` : ''}
-          </div>
+      <article class="log-card type-${escapeHtml(log.type)}">
+        <div class="log-top">
+          <div class="log-title">${title}</div>
+          <div class="log-time-badge num">${formatTime(log.timestamp)}</div>
         </div>
-        <div class="log-right">
-          ${
-            log.type !== 'dose'
-              ? `<button type="button" class="btn btn-ghost btn-xs" data-edit-log-time="${log.id}" title="Cambiar hora">🕒 Hora</button>
-                 <button type="button" class="btn btn-danger-soft btn-xs" data-delete-log="${log.id}" title="Eliminar">🗑️</button>`
-              : ''
-          }
+        <div class="log-meta">
+          ${formatShortDate(log.timestamp)}${extraMeta}${
+      log.caregiver ? ` · Registrado por ${escapeHtml(log.caregiver)}` : ''
+    }
         </div>
+        ${inlineControls}
+        ${log.note ? `<div class="log-note">${escapeHtml(log.note)}</div>` : ''}
+        ${
+          log.type !== 'dose'
+            ? `<div class="log-footer-actions">
+                 <button type="button" class="btn btn-ghost btn-xs" data-edit-log-time="${log.id}">Editar hora</button>
+                 <button type="button" class="btn btn-danger-soft btn-xs" data-delete-log="${log.id}">Eliminar</button>
+               </div>`
+            : ''
+        }
       </article>
     `;
   }
@@ -749,28 +682,26 @@
     renderDashboard();
     if (state.activeTab === 'history') renderHistory();
     const label = field === 'burp' ? 'Chanchos' : 'Peos';
-    const text = log[field] === 'yes' ? 'Sí ✓' : log[field] === 'no' ? 'No ✕' : 'Pendiente';
-    showToast(`${label} actualizado a: ${text}`);
+    const text = log[field] === 'yes' ? 'Sí' : log[field] === 'no' ? 'No' : 'Pendiente';
+    showToast(`${label}: ${text}`);
   }
 
   // ==========================================================================
-  // Modal de Registro Rápido
+  // Modales Bottom-Sheet
   // ==========================================================================
-  function timeFieldHtml(dateVal, timeVal, label = 'Hora del registro') {
+  function timeFieldHtml(dateVal, timeVal, label = 'Fecha y hora') {
     return `
       <div class="field">
-        <label>${label} (toma la hora actual o cámbiala)</label>
-        <div class="time-controls">
-          <div class="field-row">
-            <input id="modal-date" class="input" type="date" value="${dateVal}" required />
-            <input id="modal-time" class="input" type="time" value="${timeVal}" required />
-          </div>
-          <div class="time-shortcuts">
-            <button type="button" class="time-chip" data-time-offset="0">Ahora</button>
-            <button type="button" class="time-chip" data-time-offset="-15">-15 min</button>
-            <button type="button" class="time-chip" data-time-offset="-30">-30 min</button>
-            <button type="button" class="time-chip" data-time-offset="-60">-1 hora</button>
-          </div>
+        <label>${label} (hora actual por defecto)</label>
+        <div class="field-row">
+          <input id="modal-date" class="input num" type="date" value="${dateVal}" required />
+          <input id="modal-time" class="input num" type="time" value="${timeVal}" required />
+        </div>
+        <div class="time-shortcuts">
+          <button type="button" class="time-chip" data-time-offset="0">Ahora</button>
+          <button type="button" class="time-chip" data-time-offset="-15">-15 min</button>
+          <button type="button" class="time-chip" data-time-offset="-30">-30 min</button>
+          <button type="button" class="time-chip" data-time-offset="-60">-1 hora</button>
         </div>
       </div>
     `;
@@ -793,16 +724,16 @@
     const bodyEl = $('log-modal-body');
 
     if (kind === 'feeding') {
-      titleEl.textContent = '🍼 Registrar alimentación';
+      titleEl.textContent = 'Registrar alimentación';
       bodyEl.innerHTML = `
         <div class="field">
-          <label>¿Qué comió o tomó el bebé?</label>
+          <label>Tipo de alimentación</label>
           <div class="chip-group" id="modal-feed-chips">
             ${Object.entries(FEED_LABELS)
               .map(
-                ([k, v]) => `
+                ([k, label]) => `
               <button type="button" class="chip ${state.modalContext.subType === k ? 'selected' : ''}" data-feed-sub="${k}">
-                ${v.icon} ${v.label}
+                ${label}
               </button>`
               )
               .join('')}
@@ -811,50 +742,50 @@
 
         <div class="field">
           <label for="modal-amount">Cantidad o duración (opcional)</label>
-          <input id="modal-amount" class="input" type="text" placeholder="Ej. 120 ml, 15 min, 1 porción" />
+          <input id="modal-amount" class="input" type="text" placeholder="Ej. 120 ml, 15 min" />
         </div>
 
         ${timeFieldHtml(nowParts.date, nowParts.time)}
 
         <div class="post-feed-box">
-          <h4>💨 Después de comer (puedes actualizarlo también más tarde)</h4>
-          <div class="tri-toggle-row">
-            <span class="tri-toggle-label">¿Se tiró chanchos (eructos)?</span>
+          <h4>Después de comer</h4>
+          <div class="tri-row">
+            <span class="tri-label">Chanchos (eructos)</span>
             <div class="tri-btns" data-tri-group="burp">
               <button type="button" class="tri-btn" data-val="yes">Sí</button>
               <button type="button" class="tri-btn" data-val="no">No</button>
-              <button type="button" class="tri-btn active-pending" data-val="pending">Aún no</button>
+              <button type="button" class="tri-btn active-pending" data-val="pending">Pendiente</button>
             </div>
           </div>
-          <div class="tri-toggle-row">
-            <span class="tri-toggle-label">¿Se tiró peos (gases)?</span>
+          <div class="tri-row">
+            <span class="tri-label">Peos (gases)</span>
             <div class="tri-btns" data-tri-group="gas">
               <button type="button" class="tri-btn" data-val="yes">Sí</button>
               <button type="button" class="tri-btn" data-val="no">No</button>
-              <button type="button" class="tri-btn active-pending" data-val="pending">Aún no</button>
+              <button type="button" class="tri-btn active-pending" data-val="pending">Pendiente</button>
             </div>
           </div>
         </div>
 
         <div class="field">
           <label for="modal-note">Nota opcional</label>
-          <input id="modal-note" class="input" type="text" placeholder="Ej. Quedó satisfecho, tomó tranquilo..." />
+          <input id="modal-note" class="input" type="text" placeholder="Ej. Tomó tranquilo" />
         </div>
       `;
     } else if (kind === 'diaper') {
-      titleEl.textContent = '🧷 Registrar pañal (pipí / caca)';
+      titleEl.textContent = 'Registrar pañal';
       bodyEl.innerHTML = `
         <div class="field">
-          <label>¿Qué hizo el bebé?</label>
+          <label>Contenido</label>
           <div class="chip-group" id="modal-diaper-chips">
-            <button type="button" class="chip selected" data-diaper-mode="pee">💧 Hizo Pipí</button>
-            <button type="button" class="chip" data-diaper-mode="poop">💩 Hizo Caca</button>
-            <button type="button" class="chip" data-diaper-mode="both">💧💩 Pipí y Caca</button>
+            <button type="button" class="chip selected" data-diaper-mode="pee">Pipí</button>
+            <button type="button" class="chip" data-diaper-mode="poop">Caca</button>
+            <button type="button" class="chip" data-diaper-mode="both">Pipí y Caca</button>
           </div>
         </div>
 
         <div id="poop-detail-wrap" class="field hidden">
-          <label>Detalle de la caca (opcional)</label>
+          <label>Consistencia de la caca</label>
           <div class="chip-group" id="modal-poop-chips">
             <button type="button" class="chip selected" data-poop-detail="Normal">Normal</button>
             <button type="button" class="chip" data-poop-detail="Blanda">Blanda</button>
@@ -867,18 +798,18 @@
 
         <div class="field">
           <label for="modal-note">Nota opcional</label>
-          <input id="modal-note" class="input" type="text" placeholder="Ej. Se aplicó crema para coceduras..." />
+          <input id="modal-note" class="input" type="text" placeholder="Ej. Cambio con crema" />
         </div>
       `;
     } else if (kind === 'gas') {
-      titleEl.textContent = '💨 Registrar chanchos o peos';
+      titleEl.textContent = 'Registrar chanchos o peos';
       bodyEl.innerHTML = `
         <div class="field">
-          <label>¿Qué registró después de comer?</label>
+          <label>Selección</label>
           <div class="chip-group" id="modal-gas-chips">
-            <button type="button" class="chip selected" data-gas-mode="burp">💨 Se tiró chanchos</button>
-            <button type="button" class="chip" data-gas-mode="gas">💨 Se tiró peos</button>
-            <button type="button" class="chip" data-gas-mode="both">💨 Chanchos y peos</button>
+            <button type="button" class="chip selected" data-gas-mode="burp">Chanchos</button>
+            <button type="button" class="chip" data-gas-mode="gas">Peos</button>
+            <button type="button" class="chip" data-gas-mode="both">Chanchos y peos</button>
           </div>
         </div>
 
@@ -886,7 +817,7 @@
 
         <div class="field">
           <label for="modal-note">Nota opcional</label>
-          <input id="modal-note" class="input" type="text" placeholder="Ej. 10 minutos después de la mamadera" />
+          <input id="modal-note" class="input" type="text" placeholder="Ej. Después de comer" />
         </div>
       `;
     } else if (kind === 'routine') {
@@ -895,13 +826,13 @@
       const existing = ensureDayRoutine(state.data, todayKey)[options.routineType];
       const parts = existing.timestamp ? toLocalDateTimeInputs(existing.timestamp) : nowParts;
 
-      titleEl.textContent = isBath ? '🛁 Registrar baño diario' : '🧼 Registrar aseo diario';
+      titleEl.textContent = isBath ? 'Baño diario' : 'Aseo diario';
       bodyEl.innerHTML = `
-        ${timeFieldHtml(parts.date, parts.time, isBath ? 'Hora del baño diario' : 'Hora del aseo diario')}
+        ${timeFieldHtml(parts.date, parts.time, isBath ? 'Hora del baño' : 'Hora del aseo')}
         <div class="field">
           <label for="modal-note">Nota opcional</label>
           <input id="modal-note" class="input" type="text" value="${escapeHtml(existing.note || '')}" placeholder="${
-        isBath ? 'Ej. Agua tibia, muy relajado' : 'Ej. Carita, cremita y cambio de ropa'
+        isBath ? 'Ej. Agua tibia, relajado' : 'Ej. Carita, cremita y ropa limpia'
       }" />
         </div>
       `;
@@ -909,7 +840,7 @@
       const log = state.data.logs.find((l) => l.id === options.logId);
       if (!log) return;
       const parts = toLocalDateTimeInputs(log.timestamp);
-      titleEl.textContent = '🕒 Cambiar fecha y hora del registro';
+      titleEl.textContent = 'Editar hora del registro';
       bodyEl.innerHTML = `
         ${timeFieldHtml(parts.date, parts.time, 'Nueva fecha y hora')}
         <div class="field">
@@ -922,12 +853,25 @@
       const dose = sched?.doses.find((d) => d.id === options.doseId);
       if (!sched || !dose) return;
       const parts = toLocalDateTimeInputs(dose.actualISO || new Date());
-      titleEl.textContent = `💊 Confirmar hora — ${sched.name}`;
+      titleEl.textContent = `Confirmar dosis — ${sched.name}`;
       bodyEl.innerHTML = `
-        <p style="margin:0 0 12px; font-size:0.86rem; color:var(--text-secondary);">
-          Dosis #${dose.index} programada para las <strong>${formatTime(dose.scheduledISO)}</strong>.
+        <p style="margin:0 0 12px; font-size:0.85rem; color:var(--text-secondary);">
+          Dosis #${dose.index} programada para las <strong class="num">${formatTime(dose.scheduledISO)}</strong>.
         </p>
-        ${timeFieldHtml(parts.date, parts.time, 'Hora en que tomó la pastilla / dosis')}
+        ${timeFieldHtml(parts.date, parts.time, 'Hora en que la tomó')}
+      `;
+    } else if (kind === 'change-user-password') {
+      const targetUser = getUsers().find((u) => u.id === options.userId);
+      if (!targetUser) return;
+      titleEl.textContent = `Cambiar contraseña — ${targetUser.name}`;
+      bodyEl.innerHTML = `
+        <p style="margin:0 0 12px; font-size:0.85rem; color:var(--text-secondary);">
+          Usuario: <strong>${escapeHtml(targetUser.username)}</strong>
+        </p>
+        <div class="field">
+          <label for="modal-new-password">Nueva contraseña</label>
+          <input id="modal-new-password" class="input" type="password" minlength="4" placeholder="Mínimo 4 caracteres" required />
+        </div>
       `;
     }
 
@@ -939,10 +883,22 @@
     state.modalContext = null;
   }
 
-  function handleLogModalSubmit(e) {
+  async function handleLogModalSubmit(e) {
     e.preventDefault();
     const ctx = state.modalContext;
     if (!ctx) return;
+
+    if (ctx.kind === 'change-user-password') {
+      try {
+        const newPass = $('modal-new-password').value;
+        await changeUserPasswordByAdmin(state.user, ctx.userId, newPass);
+        closeLogModal();
+        showToast('Contraseña actualizada');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
 
     const dateStr = $('modal-date').value;
     const timeStr = $('modal-time').value;
@@ -960,10 +916,10 @@
         gas: ctx.gas,
         timestamp,
         note,
-        caregiver: state.account.name,
+        caregiver: state.user.name,
       });
       persist();
-      showToast('🍼 Alimentación registrada');
+      showToast('Alimentación registrada');
     } else if (ctx.kind === 'diaper') {
       const pee = ctx.diaperMode === 'pee' || ctx.diaperMode === 'both';
       const poop = ctx.diaperMode === 'poop' || ctx.diaperMode === 'both';
@@ -975,10 +931,10 @@
         poopDetail: poop ? ctx.poopDetail : '',
         timestamp,
         note,
-        caregiver: state.account.name,
+        caregiver: state.user.name,
       });
       persist();
-      showToast('🧷 Cambio de pañal registrado');
+      showToast('Pañal registrado');
     } else if (ctx.kind === 'gas') {
       const burp = ctx.gasMode === 'burp' || ctx.gasMode === 'both';
       const gas = ctx.gasMode === 'gas' || ctx.gasMode === 'both';
@@ -989,10 +945,10 @@
         gas,
         timestamp,
         note,
-        caregiver: state.account.name,
+        caregiver: state.user.name,
       });
       persist();
-      showToast('💨 Chanchos / peos registrados');
+      showToast('Chanchos / peos registrados');
     } else if (ctx.kind === 'routine') {
       markRoutine(ctx.routineType, timestamp, note);
       closeLogModal();
@@ -1009,7 +965,7 @@
           r[log.routineType].note = note;
         }
         persist();
-        showToast('🕒 Hora del registro actualizada');
+        showToast('Hora actualizada');
       }
     } else if (ctx.kind === 'edit-dose-time') {
       markDoseStatus(ctx.scheduleId, ctx.doseId, 'taken', timestamp);
@@ -1022,7 +978,7 @@
   }
 
   // ==========================================================================
-  // Tab 2: Indicaciones Médicas y Cálculo Automático
+  // Tab 2: Indicaciones Médicas
   // ==========================================================================
   function initScheduleFormDefaults() {
     $('sched-start-date').value = getDateKey(new Date());
@@ -1037,19 +993,18 @@
     const mode = $('sched-duration-mode').value;
     const val = Number($('sched-duration-value').value || 1);
 
-    $('sched-duration-label').textContent =
-      mode === 'count' ? 'Cantidad de tomas' : 'Durante cuántos días';
+    $('sched-duration-label').textContent = mode === 'count' ? 'Cantidad de tomas' : 'Cantidad de días';
 
     const startISO = combineDateTime(dateStr, timeStr).toISOString();
     const doses = generateDoses(startISO, interval, mode, val);
     const previewEl = $('sched-preview-times');
 
     if (doses.length === 0) {
-      previewEl.innerHTML = `<span style="font-size:0.84rem; color:var(--text-muted);">Ingresa una hora y frecuencia válidas.</span>`;
+      previewEl.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">Ingresa una hora y frecuencia válidas.</span>`;
       return;
     }
 
-    const maxShow = 18;
+    const maxShow = 16;
     const pills = doses
       .slice(0, maxShow)
       .map(
@@ -1060,7 +1015,7 @@
       );
 
     if (doses.length > maxShow) {
-      pills.push(`<span class="preview-pill">+ ${doses.length - maxShow} tomas más (total: ${doses.length})</span>`);
+      pills.push(`<span class="preview-pill">+ ${doses.length - maxShow} más (total ${doses.length})</span>`);
     }
     previewEl.innerHTML = pills.join('');
   }
@@ -1075,22 +1030,22 @@
 
     if (dose.status === 'taken') {
       cardClass = 'taken';
-      statusBadge = `<span class="status-pill done">✓ Tomada ${dose.actualISO ? formatTime(dose.actualISO) : ''}</span>`;
+      statusBadge = `<span class="status-tag done num">Tomada ${dose.actualISO ? formatTime(dose.actualISO) : ''}</span>`;
     } else if (dose.status === 'missed') {
       cardClass = 'missed';
-      statusBadge = `<span class="status-pill overdue">✕ No tomada</span>`;
+      statusBadge = `<span class="status-tag overdue">No tomada</span>`;
     } else if (isOverdue) {
       cardClass = 'overdue';
-      statusBadge = `<span class="status-pill overdue">⚠ Atrasada (${formatDurationEs(diffMin)})</span>`;
+      statusBadge = `<span class="status-tag overdue">Atrasada (${formatDurationEs(diffMin)})</span>`;
     } else {
-      statusBadge = `<span class="status-pill pending">En ${formatDurationEs(diffMin)}</span>`;
+      statusBadge = `<span class="status-tag pending">En ${formatDurationEs(diffMin)}</span>`;
     }
 
     return `
       <div class="dose-card ${cardClass}">
         <div class="dose-top">
           <div>
-            <div class="dose-time">${formatShortDate(dose.scheduledISO)} · ${formatTime(dose.scheduledISO)}</div>
+            <div class="dose-time num">${formatShortDate(dose.scheduledISO)} · ${formatTime(dose.scheduledISO)}</div>
             <div class="dose-sub">
               ${
                 showSchedName
@@ -1104,18 +1059,18 @@
         <div class="dose-actions">
           ${
             dose.status !== 'taken'
-              ? `<button type="button" class="btn btn-success btn-xs" data-dose-status="taken" data-sched-id="${sched.id}" data-dose-id="${dose.id}">✓ Sí, la tomó</button>
-                 <button type="button" class="btn btn-secondary btn-xs" data-dose-custom-time="true" data-sched-id="${sched.id}" data-dose-id="${dose.id}" title="Marcar tomada indicando otra hora">🕒 Hora</button>`
+              ? `<button type="button" class="btn btn-success btn-xs" data-dose-status="taken" data-sched-id="${sched.id}" data-dose-id="${dose.id}">Tomada</button>
+                 <button type="button" class="btn btn-secondary btn-xs" data-dose-custom-time="true" data-sched-id="${sched.id}" data-dose-id="${dose.id}">Otra hora</button>`
               : ''
           }
           ${
             dose.status !== 'missed'
-              ? `<button type="button" class="btn btn-danger-soft btn-xs" data-dose-status="missed" data-sched-id="${sched.id}" data-dose-id="${dose.id}">✕ No la tomó</button>`
+              ? `<button type="button" class="btn btn-danger-soft btn-xs" data-dose-status="missed" data-sched-id="${sched.id}" data-dose-id="${dose.id}">No tomada</button>`
               : ''
           }
           ${
             dose.status !== 'pending'
-              ? `<button type="button" class="btn btn-ghost btn-xs" data-dose-status="pending" data-sched-id="${sched.id}" data-dose-id="${dose.id}">↺ Pendiente</button>`
+              ? `<button type="button" class="btn btn-ghost btn-xs" data-dose-status="pending" data-sched-id="${sched.id}" data-dose-id="${dose.id}">Pendiente</button>`
               : ''
           }
         </div>
@@ -1131,9 +1086,8 @@
       container.innerHTML = `
         <div class="card">
           <div class="empty-state">
-            <div class="empty-emoji">💊</div>
-            <strong>No tienes indicaciones agregadas</strong>
-            <p style="margin:6px 0 0; font-size:0.86rem;">Usa el formulario de arriba para calcular automáticamente horarios de pastillas, gotas o tomas programadas.</p>
+            <strong>Sin indicaciones activas</strong>
+            Agrega pastillas, gotas o tomas programadas en el formulario superior.
           </div>
         </div>
       `;
@@ -1147,39 +1101,34 @@
         const taken = sched.doses.filter((d) => d.status === 'taken').length;
         const missed = sched.doses.filter((d) => d.status === 'missed').length;
         const pct = total > 0 ? Math.round((taken / total) * 100) : 0;
-        const catIcon = sched.category === 'feeding' ? '🍼' : sched.category === 'care' ? '🩺' : '💊';
 
         return `
           <article class="schedule-card">
             <div class="schedule-header">
               <div class="schedule-meta">
-                <h4>
-                  ${catIcon} ${escapeHtml(sched.name)}
-                  ${sched.dosage ? `<span class="baby-pill">${escapeHtml(sched.dosage)}</span>` : ''}
-                </h4>
-                <p>
-                  Cada <strong>${sched.intervalHours} h</strong> · Inicio: ${formatShortDate(
+                <h3>${escapeHtml(sched.name)}${sched.dosage ? ` · ${escapeHtml(sched.dosage)}` : ''}</h3>
+                <p class="num">
+                  Cada ${sched.intervalHours} h · Inicio ${formatShortDate(sched.startISO)} ${formatTime(
           sched.startISO
-        )} a las ${formatTime(sched.startISO)}
-                  ${sched.notes ? ` · ${escapeHtml(sched.notes)}` : ''}
+        )}${sched.notes ? ` · ${escapeHtml(sched.notes)}` : ''}
                 </p>
               </div>
               <button type="button" class="btn btn-danger-soft btn-xs" data-delete-schedule="${sched.id}">
-                🗑️ Eliminar
+                Eliminar
               </button>
             </div>
 
             <div class="progress-wrap">
-              <div class="progress-info">
-                <span>Progreso: ${taken} de ${total} tomadas${missed > 0 ? ` (${missed} no tomadas)` : ''}</span>
+              <div class="progress-info num">
+                <span>${taken} de ${total} tomadas${missed > 0 ? ` (${missed} no tomadas)` : ''}</span>
                 <span>${pct}%</span>
               </div>
               <div class="progress-track">
-                <div class="progress-fill" style="width: ${pct}%"></div>
+                <div class="progress-fill" style="width:${pct}%"></div>
               </div>
             </div>
 
-            <div class="doses-grid">
+            <div class="doses-list">
               ${sched.doses.map((d) => renderDoseCardHtml(sched, d, nowMs, false)).join('')}
             </div>
           </article>
@@ -1197,12 +1146,12 @@
     dose.status = status;
     if (status === 'taken') {
       dose.actualISO = customISO || new Date().toISOString();
-      dose.caregiver = state.account.name;
-      showToast(`💊 ${sched.name} (#${dose.index}) marcada como tomada`);
+      dose.caregiver = state.user.name;
+      showToast(`${sched.name} (#${dose.index}) marcada como tomada`);
     } else if (status === 'missed') {
       dose.actualISO = new Date().toISOString();
-      dose.caregiver = state.account.name;
-      showToast(`Indicada como NO tomada: ${sched.name} (#${dose.index})`);
+      dose.caregiver = state.user.name;
+      showToast(`${sched.name} (#${dose.index}) marcada como no tomada`);
     } else {
       dose.actualISO = null;
       dose.caregiver = null;
@@ -1253,9 +1202,8 @@
     if (filtered.length === 0) {
       container.innerHTML = `
         <div class="empty-state">
-          <div class="empty-emoji">📅</div>
           <strong>Sin registros para esta fecha</strong>
-          <p style="margin:4px 0 0; font-size:0.85rem;">Prueba otro día o cambia el filtro superior.</p>
+          Selecciona otro día o cambia el filtro.
         </div>
       `;
       return;
@@ -1265,26 +1213,55 @@
   }
 
   // ==========================================================================
-  // Tab 4: Recordatorios, Perfil y Respaldo
+  // Tab 4: Gestión de Usuarios (Admin) y Recordatorios
   // ==========================================================================
   function syncSettingsForms() {
-    if (!state.data || !state.account) return;
+    if (!state.data) return;
     const s = state.data.settings;
     $('set-feed-enabled').checked = Boolean(s.feedReminderEnabled);
     $('set-feed-label').value = s.feedReminderLabel || 'tomar leche';
     $('set-feed-hours').value = s.feedReminderHours || 3;
     $('set-alert-window').value = s.alertWindowMinutes || 60;
+  }
 
-    $('prof-baby-name').value = state.account.babyName || '';
-    $('prof-baby-dob').value = state.account.babyDob || '';
-    $('prof-user-name').value = state.account.name || '';
+  function renderAdminUsers() {
+    if (state.user?.role !== 'admin') return;
+    const users = getUsers();
+    const container = $('admin-users-list');
+
+    container.innerHTML = users
+      .map((u) => {
+        const isMe = u.id === state.user.id;
+        return `
+          <div class="item-row">
+            <div class="item-row-info">
+              <strong>${escapeHtml(u.name)}${isMe ? ' (Tú)' : ''}</strong>
+              <span>Usuario: ${escapeHtml(u.username)} · ${u.role === 'admin' ? 'Administrador' : 'Cuidador'} · ${
+          u.active ? 'Activo' : 'Desactivado'
+        }</span>
+            </div>
+            <div class="item-row-actions">
+              <button type="button" class="btn btn-secondary btn-xs" data-admin-pass="${u.id}">Clave</button>
+              ${
+                !isMe
+                  ? `<button type="button" class="btn btn-ghost btn-xs" data-admin-toggle="${u.id}">${
+                      u.active ? 'Desactivar' : 'Activar'
+                    }</button>
+                     <button type="button" class="btn btn-danger-soft btn-xs" data-admin-delete="${u.id}">Eliminar</button>`
+                  : ''
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join('');
   }
 
   function renderFixedReminders() {
     const list = state.data?.settings?.fixedReminders || [];
     const container = $('fixed-reminders-list');
     if (list.length === 0) {
-      container.innerHTML = `<div style="font-size:0.84rem; color:var(--text-muted); padding:6px 0;">Aún no tienes recordatorios fijos diarios.</div>`;
+      container.innerHTML = `<div style="font-size:0.83rem; color:var(--text-muted); padding:4px 0;">Sin recordatorios diarios fijos.</div>`;
       return;
     }
     const todayKey = getDateKey(new Date());
@@ -1293,12 +1270,10 @@
       .sort((a, b) => a.time.localeCompare(b.time))
       .map(
         (r) => `
-        <div class="reminder-item">
-          <div>
-            <strong>⏰ ${escapeHtml(r.time)} · ${escapeHtml(r.title)}</strong>
-            <div style="font-size:0.78rem; color:var(--text-secondary);">
-              ${r.lastCompletedDate === todayKey ? '✓ Completado hoy' : 'Activo todos los días'}
-            </div>
+        <div class="item-row">
+          <div class="item-row-info">
+            <strong class="num">${escapeHtml(r.time)} · ${escapeHtml(r.title)}</strong>
+            <span>${r.lastCompletedDate === todayKey ? 'Completado hoy' : 'Activo todos los días'}</span>
           </div>
           <button type="button" class="btn btn-danger-soft btn-xs" data-delete-reminder="${r.id}">Eliminar</button>
         </div>
@@ -1321,10 +1296,9 @@
     $('btn-open-alerts').addEventListener('click', openLoginAlertsModal);
 
     $('btn-toggle-theme').addEventListener('click', () => {
-      const next = state.data.settings.theme === 'night' ? 'day' : 'night';
-      state.data.settings.theme = next;
+      const next = getSavedTheme() === 'night' ? 'day' : 'night';
+      saveTheme(next);
       applyTheme(next);
-      persist();
     });
 
     document.querySelectorAll('[data-quick]').forEach((btn) => {
@@ -1414,6 +1388,7 @@
       if (e.target.id === 'login-alerts-backdrop') closeLoginAlertsModal();
     });
 
+    // Delegación global de clics
     document.addEventListener('click', (e) => {
       const alertBtn = e.target.closest('[data-alert-action]');
       if (alertBtn) {
@@ -1473,7 +1448,7 @@
       if (delLogBtn) {
         const id = delLogBtn.dataset.deleteLog;
         const targetLog = state.data.logs.find((l) => l.id === id);
-        if (targetLog && confirm('¿Eliminar este registro de la bitácora?')) {
+        if (targetLog && confirm('¿Eliminar este registro?')) {
           state.data.logs = state.data.logs.filter((l) => l.id !== id);
           if (targetLog.type === 'routine') {
             const r = ensureDayRoutine(state.data, getDateKey(targetLog.timestamp));
@@ -1509,7 +1484,7 @@
 
       const delSchedBtn = e.target.closest('[data-delete-schedule]');
       if (delSchedBtn) {
-        if (confirm('¿Eliminar esta indicación y todas sus tomas calculadas?')) {
+        if (confirm('¿Eliminar esta indicación y sus tomas calculadas?')) {
           state.data.schedules = state.data.schedules.filter((s) => s.id !== delSchedBtn.dataset.deleteSchedule);
           persist();
           renderAll();
@@ -1526,9 +1501,64 @@
         persist();
         renderAll();
         showToast('Recordatorio eliminado');
+        return;
+      }
+
+      // Acciones de Administrador de usuarios
+      const adminPassBtn = e.target.closest('[data-admin-pass]');
+      if (adminPassBtn) {
+        openLogModal('change-user-password', { userId: adminPassBtn.dataset.adminPass });
+        return;
+      }
+
+      const adminToggleBtn = e.target.closest('[data-admin-toggle]');
+      if (adminToggleBtn) {
+        try {
+          const updated = toggleUserActiveByAdmin(state.user, adminToggleBtn.dataset.adminToggle);
+          renderAdminUsers();
+          showToast(updated.active ? 'Usuario activado' : 'Usuario desactivado');
+        } catch (err) {
+          showToast(err.message);
+        }
+        return;
+      }
+
+      const adminDelBtn = e.target.closest('[data-admin-delete]');
+      if (adminDelBtn) {
+        if (confirm('¿Eliminar este usuario permanentemente?')) {
+          try {
+            deleteUserByAdmin(state.user, adminDelBtn.dataset.adminDelete);
+            renderAdminUsers();
+            showToast('Usuario eliminado');
+          } catch (err) {
+            showToast(err.message);
+          }
+        }
       }
     });
 
+    // Formulario de creación de usuarios (Solo Admin)
+    $('admin-create-user-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const created = await createUserByAdmin(state.user, {
+          name: $('new-user-name').value,
+          username: $('new-user-username').value,
+          password: $('new-user-password').value,
+          role: $('new-user-role').value,
+        });
+        $('new-user-name').value = '';
+        $('new-user-username').value = '';
+        $('new-user-password').value = '';
+        $('new-user-role').value = 'caregiver';
+        renderAdminUsers();
+        showToast(`Usuario "${created.username}" creado`);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    // Formulario de Indicaciones Médicas
     $('interval-presets').addEventListener('click', (e) => {
       const chip = e.target.closest('[data-hours]');
       if (!chip) return;
@@ -1576,7 +1606,7 @@
         durationMode,
         durationValue,
         notes,
-        createdBy: state.account.name,
+        createdBy: state.user.name,
         doses,
       });
 
@@ -1585,9 +1615,10 @@
       $('sched-dosage').value = '';
       $('sched-notes').value = '';
       renderAll();
-      showToast(`💊 Indicación guardada (${doses.length} tomas calculadas)`);
+      showToast(`Indicación guardada (${doses.length} tomas calculadas)`);
     });
 
+    // Historial
     $('history-date').addEventListener('change', (e) => {
       if (e.target.value) {
         state.historyDate = e.target.value;
@@ -1627,6 +1658,7 @@
       renderHistory();
     });
 
+    // Recordatorios
     $('feeding-reminder-form').addEventListener('submit', (e) => {
       e.preventDefault();
       state.data.settings.feedReminderEnabled = $('set-feed-enabled').checked;
@@ -1635,7 +1667,7 @@
       state.data.settings.alertWindowMinutes = Number($('set-alert-window').value) || 60;
       persist();
       renderLiveAlerts();
-      showToast('Alerta automática de alimentación guardada');
+      showToast('Configuración de alertas guardada');
     });
 
     $('fixed-reminder-form').addEventListener('submit', (e) => {
@@ -1656,51 +1688,30 @@
       showToast('Recordatorio diario agregado');
     });
 
-    $('profile-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const updated = updateAccountProfile(state.account.id, {
-        babyName: $('prof-baby-name').value,
-        babyDob: $('prof-baby-dob').value,
-        name: $('prof-user-name').value,
-      });
-      if (updated) {
-        state.account = updated;
-        renderHeader();
-        showToast('Perfil actualizado');
-      }
-    });
-
     $('btn-enable-notif').addEventListener('click', async () => {
       if (!('Notification' in window)) {
         showToast('Este navegador no soporta notificaciones');
         return;
       }
       const perm = await Notification.requestPermission();
-      if (perm === 'granted') {
-        showToast('🔔 Notificaciones activadas');
-      } else {
-        showToast('Permiso de notificaciones denegado');
-      }
+      showToast(perm === 'granted' ? 'Notificaciones activadas' : 'Permiso de notificaciones denegado');
     });
 
     $('btn-export-json').addEventListener('click', () => {
       const payload = {
         exportedAt: new Date().toISOString(),
-        account: {
-          name: state.account.name,
-          babyName: state.account.babyName,
-          babyDob: state.account.babyDob,
-        },
+        baby: BABY_PROFILE.name,
         data: state.data,
+        ...(state.user?.role === 'admin' ? { users: getUsers() } : {}),
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `respaldo-cuidado-bebe-${getDateKey(new Date())}.json`;
+      a.download = `respaldo-elian-${getDateKey(new Date())}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast('Respaldo JSON descargado');
+      showToast('Respaldo descargado');
     });
 
     $('input-import-json').addEventListener('change', async (e) => {
@@ -1710,13 +1721,16 @@
         const text = await file.text();
         const parsed = JSON.parse(text);
         if (!parsed.data || !Array.isArray(parsed.data.logs)) {
-          throw new Error('Formato de respaldo inválido');
+          throw new Error('Formato inválido');
         }
         state.data = parsed.data;
         persist();
+        if (state.user?.role === 'admin' && Array.isArray(parsed.users) && parsed.users.length > 0) {
+          saveUsers(parsed.users);
+        }
         syncSettingsForms();
         renderAll();
-        showToast('Respaldo importado correctamente');
+        showToast('Respaldo importado');
       } catch {
         showToast('No se pudo importar el archivo JSON');
       } finally {
@@ -1725,11 +1739,13 @@
     });
   }
 
-  function bootstrap() {
+  async function bootstrap() {
+    applyTheme(getSavedTheme());
+    await ensureInitialAdmin();
     initAuthEvents();
     initAppEvents();
 
-    const existing = getActiveAccount();
+    const existing = getActiveUser();
     if (existing) {
       enterApp(existing, true);
     }

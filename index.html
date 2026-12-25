@@ -180,14 +180,19 @@
       <section id="tab-schedules" class="tab-panel hidden">
         <div class="card">
           <div class="card-head">
-            <h2>Nueva indicación</h2>
-            <span class="card-meta">Cálculo automático de horarios</span>
+            <h2>Nueva indicación o evento</h2>
+            <span class="card-meta">Cálculo y avisos personalizados</span>
           </div>
 
           <form id="schedule-form">
+            <div class="segment-bar" role="tablist">
+              <button id="sched-mode-repeat" class="segment-btn active" type="button" data-sched-mode="repeat">Repetitivo (cada X horas)</button>
+              <button id="sched-mode-single" class="segment-btn" type="button" data-sched-mode="single">Evento único (fecha futura)</button>
+            </div>
+
             <div class="field">
-              <label for="sched-name">Indicación o medicamento</label>
-              <input id="sched-name" class="input" type="text" placeholder="Ej. Pastilla Paracetamol, Gotas, Fórmula" required />
+              <label for="sched-name">Indicación, medicamento o evento</label>
+              <input id="sched-name" class="input" type="text" placeholder="Ej. Pastilla, Fórmula, Control pediatra, Vacuna" required />
             </div>
 
             <div class="field-row">
@@ -196,41 +201,43 @@
                 <select id="sched-category" class="input">
                   <option value="medication">Pastilla / Medicamento</option>
                   <option value="feeding">Leche / Fórmula programada</option>
-                  <option value="care">Cuidado especial</option>
+                  <option value="care">Control / Vacuna / Cuidado</option>
                 </select>
               </div>
               <div class="field">
-                <label for="sched-dosage">Dosis (opcional)</label>
-                <input id="sched-dosage" class="input" type="text" placeholder="Ej. 1/2 pastilla, 120 ml" />
+                <label for="sched-dosage">Dosis o detalle (opcional)</label>
+                <input id="sched-dosage" class="input" type="text" placeholder="Ej. 1/2 pastilla, 120 ml, Clínica" />
               </div>
             </div>
 
-            <div class="field">
-              <label for="sched-interval">Frecuencia (cada cuántas horas)</label>
-              <input id="sched-interval" class="input num" type="number" min="0.5" max="72" step="0.5" value="4" required />
-              <div class="chip-group" id="interval-presets" style="margin-top:8px;">
-                <button type="button" class="chip" data-hours="2">2 h</button>
-                <button type="button" class="chip" data-hours="3">3 h</button>
-                <button type="button" class="chip selected" data-hours="4">4 h</button>
-                <button type="button" class="chip" data-hours="6">6 h</button>
-                <button type="button" class="chip" data-hours="8">8 h</button>
-                <button type="button" class="chip" data-hours="12">12 h</button>
-                <button type="button" class="chip" data-hours="24">24 h</button>
+            <div id="sched-repeat-fields">
+              <div class="field">
+                <label for="sched-interval">Frecuencia (cada cuántas horas)</label>
+                <input id="sched-interval" class="input num" type="number" min="0.5" max="72" step="0.5" value="4" required />
+                <div class="chip-group" id="interval-presets" style="margin-top:8px;">
+                  <button type="button" class="chip" data-hours="2">2 h</button>
+                  <button type="button" class="chip" data-hours="3">3 h</button>
+                  <button type="button" class="chip selected" data-hours="4">4 h</button>
+                  <button type="button" class="chip" data-hours="6">6 h</button>
+                  <button type="button" class="chip" data-hours="8">8 h</button>
+                  <button type="button" class="chip" data-hours="12">12 h</button>
+                  <button type="button" class="chip" data-hours="24">24 h</button>
+                </div>
               </div>
             </div>
 
             <div class="field-row">
               <div class="field">
-                <label for="sched-start-date">Fecha de inicio</label>
+                <label for="sched-start-date" id="sched-date-label">Fecha de inicio</label>
                 <input id="sched-start-date" class="input num" type="date" required />
               </div>
               <div class="field">
-                <label for="sched-start-time">Hora de inicio</label>
+                <label for="sched-start-time" id="sched-time-label">Hora de inicio</label>
                 <input id="sched-start-time" class="input num" type="time" value="03:00" required />
               </div>
             </div>
 
-            <div class="field-row">
+            <div id="sched-duration-row" class="field-row">
               <div class="field">
                 <label for="sched-duration-mode">Duración por</label>
                 <select id="sched-duration-mode" class="input">
@@ -244,8 +251,22 @@
               </div>
             </div>
 
+            <div class="notify-box">
+              <div class="notify-box-label">¿Cuándo notificar? (puedes elegir varios avisos)</div>
+              <div id="sched-notify-chips" class="chip-group"></div>
+              <div class="custom-offset-row">
+                <input id="sched-custom-val" class="input num" type="number" min="1" max="30" placeholder="Ej. 45" />
+                <select id="sched-custom-unit" class="input">
+                  <option value="1">minutos antes</option>
+                  <option value="60">horas antes</option>
+                  <option value="1440">días antes</option>
+                </select>
+                <button id="btn-add-sched-offset" class="btn btn-secondary btn-sm" type="button">Agregar</button>
+              </div>
+            </div>
+
             <div class="field">
-              <label for="sched-notes">Notas médicas (opcional)</label>
+              <label for="sched-notes">Notas médicas o detalles (opcional)</label>
               <input id="sched-notes" class="input" type="text" placeholder="Ej. Dar después de la leche" />
             </div>
 
@@ -380,9 +401,17 @@
                 <input id="set-feed-hours" class="input num" type="number" min="1" max="12" step="0.5" value="3" />
               </div>
             </div>
-            <div class="field">
-              <label for="set-alert-window">Notificar con anticipación (minutos; el panel siempre muestra todo el día)</label>
-              <input id="set-alert-window" class="input num" type="number" min="5" max="180" step="5" value="60" />
+            <div class="notify-box" style="margin-top:8px;">
+              <div class="notify-box-label">¿Cuándo notificar antes de cada toma? (ej. 1 h antes y 30 min antes)</div>
+              <div id="feed-notify-chips" class="chip-group"></div>
+              <div class="custom-offset-row">
+                <input id="feed-custom-val" class="input num" type="number" min="1" max="12" placeholder="Ej. 20" />
+                <select id="feed-custom-unit" class="input">
+                  <option value="1">minutos antes</option>
+                  <option value="60">horas antes</option>
+                </select>
+                <button id="btn-add-feed-offset" class="btn btn-secondary btn-sm" type="button">Agregar</button>
+              </div>
             </div>
             <button class="btn btn-primary btn-block" type="submit">Guardar configuración</button>
           </form>
@@ -403,6 +432,18 @@
               <div class="field">
                 <label for="rem-time">Hora</label>
                 <input id="rem-time" class="input num" type="time" required />
+              </div>
+            </div>
+            <div class="notify-box">
+              <div class="notify-box-label">¿Cuándo notificar este recordatorio?</div>
+              <div id="rem-notify-chips" class="chip-group"></div>
+              <div class="custom-offset-row">
+                <input id="rem-custom-val" class="input num" type="number" min="1" max="24" placeholder="Ej. 45" />
+                <select id="rem-custom-unit" class="input">
+                  <option value="1">minutos antes</option>
+                  <option value="60">horas antes</option>
+                </select>
+                <button id="btn-add-rem-offset" class="btn btn-secondary btn-sm" type="button">Agregar</button>
               </div>
             </div>
             <button class="btn btn-secondary btn-block" type="submit">Agregar recordatorio diario</button>

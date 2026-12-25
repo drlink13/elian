@@ -41,8 +41,6 @@
     toggleUserActiveByAdmin,
     deleteUserByAdmin,
     getDriveStatus,
-    getDriveAdminSetup,
-    saveDriveAdminConfig,
     uploadPhotoToDrive,
     getFullPhotoFromDrive,
     deletePhotoFromDrive,
@@ -56,13 +54,13 @@
     data: null,
     caregivers: [],
     driveStatus: { configured: false, folderUrl: '' },
-    driveAdminSetup: null,
     activeTab: 'dashboard',
     historyView: 'logs',
     historyDate: getDateKey(new Date()),
     historyFilter: 'all',
     modalContext: null,
     viewerPhotoId: null,
+    swRegistration: null,
     clockTimer: null,
     unsubscribeRealtime: null,
     notifiedAlertIds: new Set(),
@@ -151,17 +149,94 @@
     }
   }
 
-  async function loadAdminDriveSetup() {
-    if (state.user?.role !== 'admin') return;
+  async function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return null;
     try {
-      state.driveAdminSetup = await getDriveAdminSetup();
-      state.driveStatus = {
-        configured: Boolean(state.driveAdminSetup.configured),
-        folderUrl: state.driveAdminSetup.folderUrl || '',
-      };
-      renderAdminDriveCard();
+      const reg = await navigator.serviceWorker.register('./sw.js');
+      state.swRegistration = reg;
+      return reg;
     } catch {
-      // Ignorar si no se puede cargar aún
+      return null;
+    }
+  }
+
+  function isIOSDevice() {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function isStandalonePwa() {
+    return Boolean(window.navigator.standalone) || window.matchMedia('(display-mode: standalone)').matches;
+  }
+
+  async function deliverDeviceNotification(title, body, tag = 'elian-alert') {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+    try {
+      const reg = state.swRegistration || (await navigator.serviceWorker?.ready);
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, { body, tag, renotify: true });
+        return true;
+      }
+    } catch {
+      // fallback a constructor estándar en escritorio
+    }
+    try {
+      new Notification(title, { body, tag });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function renderNotificationStatus() {
+    const tag = $('notif-status-tag');
+    const help = $('notif-help-text');
+    const enableBtn = $('btn-enable-notif');
+    const testBtn = $('btn-test-notif');
+    if (!tag || !help) return;
+
+    const ios = isIOSDevice();
+    const standalone = isStandalonePwa();
+
+    if (ios && !standalone) {
+      tag.textContent = 'Instalar app';
+      tag.className = 'status-tag pending';
+      help.textContent =
+        'En iPhone, Safari solo permite notificaciones si primero agregas esta página a tu pantalla de inicio: toca Compartir → Agregar a pantalla de inicio, abre el ícono de Elian y vuelve aquí para activarlas.';
+      enableBtn.textContent = 'Activar notificaciones (requiere abrir desde pantalla de inicio)';
+      testBtn.classList.add('hidden');
+      return;
+    }
+
+    if (!('Notification' in window)) {
+      tag.textContent = 'No disponible';
+      tag.className = 'status-tag overdue';
+      help.textContent = 'Este navegador no soporta notificaciones web.';
+      testBtn.classList.add('hidden');
+      return;
+    }
+
+    if (Notification.permission === 'granted') {
+      tag.textContent = 'Activas';
+      tag.className = 'status-tag done';
+      help.textContent =
+        'Notificaciones activadas en este dispositivo mientras la app esté abierta o en segundo plano reciente.';
+      enableBtn.textContent = 'Notificaciones activas';
+      testBtn.classList.remove('hidden');
+    } else if (Notification.permission === 'denied') {
+      tag.textContent = 'Bloqueadas';
+      tag.className = 'status-tag overdue';
+      help.textContent =
+        'Están bloqueadas en los ajustes del navegador/celular. Habilítalas en Configuración → Notificaciones para Elian.';
+      enableBtn.textContent = 'Reintentar activación';
+      testBtn.classList.add('hidden');
+    } else {
+      tag.textContent = 'Desactivadas';
+      tag.className = 'status-tag pending';
+      help.textContent =
+        'Activa los avisos para recibir alertas cuando falten pocos minutos para leche, fórmula o medicamentos.';
+      enableBtn.textContent = 'Activar notificaciones en este dispositivo';
+      testBtn.classList.add('hidden');
     }
   }
 
@@ -211,7 +286,6 @@
 
     const isAdmin = user.role === 'admin';
     $('admin-users-card').classList.toggle('hidden', !isAdmin);
-    $('admin-drive-card').classList.toggle('hidden', !isAdmin);
     $('nav-tab-settings').textContent = isAdmin ? 'Gestión' : 'Ajustes';
 
     $('auth-screen').classList.add('hidden');
@@ -220,8 +294,8 @@
     initScheduleFormDefaults();
     await refreshFromCloud(false);
     checkLegacyMigrationBanner();
-    if (isAdmin) loadAdminDriveSetup();
     syncSettingsForms();
+    renderNotificationStatus();
     switchTab('dashboard');
 
     if (state.unsubscribeRealtime) {
@@ -285,9 +359,9 @@
     } else if (tabName === 'settings') {
       syncSettingsForms();
       renderFixedReminders();
+      renderNotificationStatus();
       if (state.user?.role === 'admin') {
         renderAdminUsers();
-        loadAdminDriveSetup();
       }
     } else {
       renderDashboard();
@@ -304,9 +378,9 @@
     renderHistory();
     renderPhotosGallery();
     renderFixedReminders();
+    renderNotificationStatus();
     if (state.user?.role === 'admin') {
       renderAdminUsers();
-      renderAdminDriveCard();
     }
   }
 
@@ -344,16 +418,11 @@
     }
 
     if ('Notification' in window && Notification.permission === 'granted') {
+      const notifyThreshold = Number(state.data.settings?.alertWindowMinutes || 30);
       for (const a of alerts) {
-        if (a.diffMin <= 20 && !state.notifiedAlertIds.has(a.id)) {
+        if (a.diffMin <= notifyThreshold && !state.notifiedAlertIds.has(a.id)) {
           state.notifiedAlertIds.add(a.id);
-          try {
-            new Notification(`${BABY_PROFILE.name} — Recordatorio`, {
-              body: `${a.title}\n${a.subtitle}`,
-            });
-          } catch {
-            // Ignorar si no es soportado
-          }
+          deliverDeviceNotification(`${BABY_PROFILE.name} — Recordatorio`, `${a.title}\n${a.subtitle}`, a.id);
         }
       }
     }
@@ -1562,30 +1631,6 @@
     state.viewerPhotoId = null;
   }
 
-  function renderAdminDriveCard() {
-    if (state.user?.role !== 'admin') return;
-    const setup = state.driveAdminSetup;
-    const tag = $('admin-drive-status-tag');
-    const folderLink = $('admin-drive-folder-link');
-    const scriptPre = $('admin-drive-script-code');
-    const urlInput = $('drive-webhook-url');
-
-    if (!setup) return;
-
-    tag.textContent = setup.configured ? 'Conectado' : 'Pendiente';
-    tag.className = `status-tag ${setup.configured ? 'done' : 'pending'}`;
-    scriptPre.textContent = setup.scriptCode || '';
-    if (document.activeElement !== urlInput) {
-      urlInput.value = setup.webhookUrl || '';
-    }
-    if (setup.folderUrl) {
-      folderLink.href = setup.folderUrl;
-      folderLink.classList.remove('hidden');
-    } else {
-      folderLink.classList.add('hidden');
-    }
-  }
-
   function checkLegacyMigrationBanner() {
     const legacy = detectLegacyLocalData();
     const banner = $('legacy-migrate-banner');
@@ -1866,44 +1911,6 @@
       } finally {
         btn.disabled = false;
         btn.textContent = 'Eliminar foto';
-      }
-    });
-
-    // Configuración de Google Drive (Solo Admin)
-    $('btn-copy-drive-script').addEventListener('click', async () => {
-      const code = state.driveAdminSetup?.scriptCode || $('admin-drive-script-code').textContent;
-      if (!code || code === 'Cargando...') {
-        showToast('Espera un segundo mientras se carga el código');
-        return;
-      }
-      try {
-        await navigator.clipboard.writeText(code);
-        showToast('Código de Google Apps Script copiado');
-      } catch {
-        showToast('Abre "Ver código Apps Script completo" para copiarlo manualmente');
-      }
-    });
-
-    $('admin-drive-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const btn = $('btn-save-drive-config');
-      const webhookUrl = $('drive-webhook-url').value.trim();
-      btn.disabled = true;
-      btn.textContent = 'Probando conexión con Drive...';
-      try {
-        const res = await saveDriveAdminConfig(webhookUrl);
-        await loadAdminDriveSetup();
-        renderPhotosGallery();
-        if (res.configured) {
-          showToast(`Google Drive conectado (${res.folderName || 'Elian - Fotos'})`);
-        } else {
-          showToast('Conexión con Google Drive desactivada');
-        }
-      } catch (err) {
-        showToast(err.message);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Guardar y probar conexión';
       }
     });
 
@@ -2262,12 +2269,33 @@
     });
 
     $('btn-enable-notif').addEventListener('click', async () => {
+      if (isIOSDevice() && !isStandalonePwa()) {
+        showToast('En iPhone primero agrega Elian a la pantalla de inicio desde Safari');
+        renderNotificationStatus();
+        return;
+      }
       if (!('Notification' in window)) {
         showToast('Este navegador no soporta notificaciones');
         return;
       }
+      await registerServiceWorker();
       const perm = await Notification.requestPermission();
-      showToast(perm === 'granted' ? 'Notificaciones activadas' : 'Permiso de notificaciones denegado');
+      renderNotificationStatus();
+      if (perm === 'granted') {
+        await deliverDeviceNotification('Elian', 'Las notificaciones quedaron activadas en este celular.', 'elian-welcome');
+        showToast('Notificaciones activadas');
+      } else {
+        showToast('Permiso de notificaciones denegado');
+      }
+    });
+
+    $('btn-test-notif').addEventListener('click', async () => {
+      const ok = await deliverDeviceNotification(
+        'Elian — Prueba',
+        'Las notificaciones están funcionando correctamente en este dispositivo.',
+        `elian-test-${Date.now()}`
+      );
+      showToast(ok ? 'Notificación de prueba enviada' : 'No se pudo mostrar la notificación');
     });
 
     $('btn-export-json').addEventListener('click', () => {
@@ -2289,6 +2317,7 @@
 
   async function bootstrap() {
     applyTheme(getSavedTheme());
+    registerServiceWorker();
     initAuthEvents();
     initAppEvents();
 

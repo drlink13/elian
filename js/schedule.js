@@ -66,10 +66,6 @@
     return `${h} h ${m} min`;
   }
 
-  /**
-   * Calcula todas las tomas programadas a partir de fecha/hora de inicio,
-   * intervalo en horas y duración (días o cantidad exacta de tomas).
-   */
   function generateDoses(startISO, intervalHours, durationMode = 'days', durationValue = 1) {
     const startMs = new Date(startISO).getTime();
     const interval = Number(intervalHours);
@@ -83,7 +79,6 @@
     if (durationMode === 'count') {
       totalDoses = Math.min(Math.max(1, Math.round(durVal)), 120);
     } else {
-      // Ej: 1 día cada 4 horas desde las 03:00 -> 6 tomas (03, 07, 11, 15, 19, 23)
       totalDoses = Math.min(Math.max(1, Math.round((durVal * 24) / interval)), 120);
     }
 
@@ -95,7 +90,7 @@
         id: uid('dose'),
         index: i + 1,
         scheduledISO: scheduledDate.toISOString(),
-        status: 'pending', // 'pending' | 'taken' | 'missed'
+        status: 'pending',
         actualISO: null,
         caregiver: null,
       });
@@ -103,10 +98,6 @@
     return doses;
   }
 
-  /**
-   * Calcula alertas activas y próximas: alimentación automática,
-   * dosis de indicaciones médicas y recordatorios diarios fijos.
-   */
   function computeUpcomingAlerts(data, now = new Date()) {
     const nowMs = now.getTime();
     const alerts = [];
@@ -130,10 +121,10 @@
           let title;
           let severity = 'info';
           if (diffMin < -1) {
-            title = `¡Atrasado hace ${formatDurationEs(diffMin)}! Debe ${label}`;
+            title = `Atrasado hace ${formatDurationEs(diffMin)}: Elian debe ${label}`;
             severity = 'urgent';
           } else if (diffMin <= 0) {
-            title = `¡Es hora! Debe ${label} ahora`;
+            title = `Ahora: Elian debe ${label}`;
             severity = 'urgent';
           } else {
             title = `En ${formatDurationEs(diffMin)} debe ${label}`;
@@ -143,16 +134,15 @@
           alerts.push({
             id: 'auto_feeding_next',
             kind: 'feeding',
-            icon: '🍼',
             title,
-            subtitle: `Hora estimada: ${formatTime(new Date(nextMs))} (cada ${hours} h desde las ${formatTime(
+            subtitle: `Hora estimada ${formatTime(new Date(nextMs))} (cada ${hours} h desde las ${formatTime(
               lastFeed.timestamp
             )})`,
             diffMin,
             targetMs: nextMs,
             severity,
             actionType: 'log-feeding',
-            actionLabel: 'Registrar toma',
+            actionLabel: 'Registrar',
           });
         }
       }
@@ -175,16 +165,15 @@
 
         if (isOverdue || isInWindow || isNextSoon) {
           includedForThisSchedule++;
-          const icon = sched.category === 'feeding' ? '🍼' : sched.category === 'care' ? '🩺' : '💊';
           const doseInfo = sched.dosage ? ` (${sched.dosage})` : '';
           let title;
           let severity = 'info';
 
           if (diffMin < -1) {
-            title = `¡Atrasada hace ${formatDurationEs(diffMin)}! ${sched.name}${doseInfo}`;
+            title = `Atrasada hace ${formatDurationEs(diffMin)}: ${sched.name}${doseInfo}`;
             severity = 'urgent';
           } else if (diffMin <= 0) {
-            title = `¡Toca ahora! ${sched.name}${doseInfo}`;
+            title = `Toca ahora: ${sched.name}${doseInfo}`;
             severity = 'urgent';
           } else {
             title = `En ${formatDurationEs(diffMin)} toca ${sched.name}${doseInfo}`;
@@ -194,16 +183,15 @@
           alerts.push({
             id: `dose_${sched.id}_${dose.id}`,
             kind: 'dose',
-            icon,
             title,
-            subtitle: `Dosis #${dose.index} programada: ${formatShortDate(dose.scheduledISO)} ${formatTime(
+            subtitle: `Dosis #${dose.index} · ${formatShortDate(dose.scheduledISO)} ${formatTime(
               dose.scheduledISO
             )}`,
             diffMin,
             targetMs: schedMs,
             severity,
             actionType: 'take-dose',
-            actionLabel: 'Marcar tomada',
+            actionLabel: 'Tomada',
             scheduleId: sched.id,
             doseId: dose.id,
           });
@@ -223,20 +211,19 @@
         let title;
         let severity = 'info';
         if (diffMin < -1) {
-          title = `¡Pendiente hace ${formatDurationEs(diffMin)}! ${rem.title}`;
+          title = `Pendiente hace ${formatDurationEs(diffMin)}: ${rem.title}`;
           severity = 'urgent';
         } else if (diffMin <= 0) {
-          title = `¡Es hora! ${rem.title}`;
+          title = `Ahora: ${rem.title}`;
           severity = 'urgent';
         } else {
-          title = `En ${formatDurationEs(diffMin)} debe: ${rem.title}`;
+          title = `En ${formatDurationEs(diffMin)}: ${rem.title}`;
           severity = diffMin <= 25 ? 'soon' : 'info';
         }
 
         alerts.push({
           id: `rem_${rem.id}`,
           kind: 'reminder',
-          icon: '⏰',
           title,
           subtitle: `Recordatorio diario · ${rem.time}`,
           diffMin,

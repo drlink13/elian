@@ -846,19 +846,31 @@
 
   function photoPickerHtml(required = false) {
     const driveReady = Boolean(state.driveStatus?.configured);
+    const disClass = driveReady ? '' : ' disabled';
     return `
       <div class="photo-upload-box">
-        <label for="modal-photo-file" style="display:block; font-size:0.82rem; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">
-          ${required ? 'Seleccionar foto (se guarda en Google Drive)' : 'Foto opcional (se guarda en Google Drive)'}
-        </label>
+        <div style="font-size:0.82rem; font-weight:700; color:var(--text-secondary); margin-bottom:8px;">
+          ${required ? 'Foto de Elian (se guarda en Google Drive)' : 'Foto opcional (se guarda en Google Drive)'}
+        </div>
         ${
           !driveReady
             ? `<div style="font-size:0.78rem; color:var(--warning); margin-bottom:8px;">Google Drive aún no está conectado. El administrador debe configurarlo en Gestión.</div>`
             : ''
         }
-        <input id="modal-photo-file" class="input" type="file" accept="image/*" ${required ? 'required' : ''} ${
-      !driveReady ? 'disabled' : ''
-    } />
+        <div class="photo-picker-actions">
+          <label class="photo-picker-btn camera${disClass}">
+            Tomar foto
+            <input id="modal-photo-camera" class="hidden" type="file" accept="image/*" capture="environment" ${
+              !driveReady ? 'disabled' : ''
+            } />
+          </label>
+          <label class="photo-picker-btn gallery${disClass}">
+            Elegir de galería
+            <input id="modal-photo-file" class="hidden" type="file" accept="image/*" ${
+              !driveReady ? 'disabled' : ''
+            } />
+          </label>
+        </div>
         <div id="modal-photo-preview" class="photo-upload-preview hidden">
           <img id="modal-photo-preview-img" src="" alt="Vista previa" />
           <div style="flex:1; min-width:0;">
@@ -1796,14 +1808,16 @@
       if (e.target.closest('#btn-clear-modal-photo')) {
         state.modalContext.selectedPhotoFile = null;
         const inp = $('modal-photo-file');
+        const cam = $('modal-photo-camera');
         if (inp) inp.value = '';
+        if (cam) cam.value = '';
         const prev = $('modal-photo-preview');
         if (prev) prev.classList.add('hidden');
       }
     });
 
     $('log-modal-body').addEventListener('change', (e) => {
-      if (e.target.id === 'modal-photo-file') {
+      if (e.target.id === 'modal-photo-file' || e.target.id === 'modal-photo-camera') {
         const file = e.target.files?.[0] || null;
         state.modalContext.selectedPhotoFile = file;
         const prev = $('modal-photo-preview');
@@ -1816,7 +1830,7 @@
           const img = $('modal-photo-preview-img');
           const nameEl = $('modal-photo-name');
           if (img) img.src = reader.result;
-          if (nameEl) nameEl.textContent = file.name;
+          if (nameEl) nameEl.textContent = file.name || 'Foto tomada';
           if (prev) prev.classList.remove('hidden');
         };
         reader.readAsDataURL(file);

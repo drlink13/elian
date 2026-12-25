@@ -97,11 +97,11 @@
   };
 
   const FEED_LABELS = {
-    formula: 'Fórmula',
-    pecho: 'Leche materna',
-    extraida: 'Leche extraída',
-    comida: 'Comida / Papilla',
-    agua: 'Agua',
+    formula: '🍼 Fórmula',
+    pecho: '🤱 Leche materna',
+    extraida: '🥛 Leche extraída',
+    comida: '🥣 Comida / Papilla',
+    agua: '💧 Agua',
   };
 
   const HYGIENE_ITEMS = [
@@ -696,9 +696,59 @@
         ? 'Sin dosis'
         : `${todayDoses.filter((x) => x.dose.status === 'pending').length} pendientes`;
 
+    renderPendingPostFeedCard();
     renderRoutineCards(todayKey);
     renderDashboardDoses();
     renderRecentLogs(todayLogs);
+  }
+
+  function renderPendingPostFeedCard() {
+    const card = $('pending-post-feed-card');
+    if (!card || !state.data) return;
+    const cutoffMs = Date.now() - 4 * 3600 * 1000;
+    const pendingFeed = state.data.logs
+      .filter(
+        (l) =>
+          l.type === 'feeding' &&
+          new Date(l.timestamp).getTime() >= cutoffMs &&
+          ((l.burp || 'pending') === 'pending' || (l.gas || 'pending') === 'pending')
+      )
+      .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))[0];
+
+    if (!pendingFeed) {
+      card.classList.add('hidden');
+      return;
+    }
+
+    const label = FEED_LABELS[pendingFeed.subType] || 'Alimentación';
+    $('pending-post-feed-meta').textContent = `${label} · ${formatTime(pendingFeed.timestamp)}`;
+
+    const rows = [];
+    if ((pendingFeed.burp || 'pending') === 'pending') {
+      rows.push(`
+        <div class="pending-post-feed-row">
+          <span style="font-size:0.86rem; font-weight:800;">¿Ya se tiró chanchos?</span>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-success btn-xs" data-set-gas="burp" data-gas-val="yes" data-log-id="${pendingFeed.id}">✅ Sí, chanchos</button>
+            <button type="button" class="btn btn-danger-soft btn-xs" data-set-gas="burp" data-gas-val="no" data-log-id="${pendingFeed.id}">❌ No</button>
+          </div>
+        </div>
+      `);
+    }
+    if ((pendingFeed.gas || 'pending') === 'pending') {
+      rows.push(`
+        <div class="pending-post-feed-row">
+          <span style="font-size:0.86rem; font-weight:800;">¿Ya se tiró peos?</span>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-success btn-xs" data-set-gas="gas" data-gas-val="yes" data-log-id="${pendingFeed.id}">✅ Sí, peos</button>
+            <button type="button" class="btn btn-danger-soft btn-xs" data-set-gas="gas" data-gas-val="no" data-log-id="${pendingFeed.id}">❌ No</button>
+          </div>
+        </div>
+      `);
+    }
+
+    $('pending-post-feed-body').innerHTML = rows.join('');
+    card.classList.remove('hidden');
   }
 
   function renderRoutineCards(todayKey) {
@@ -887,9 +937,9 @@
   // ==========================================================================
   function gasStateLabel(kind, value) {
     const name = kind === 'burp' ? 'Chanchos' : 'Peos';
-    if (value === 'yes') return `${name}: Sí`;
-    if (value === 'no') return `${name}: No`;
-    return `${name}: Pendiente`;
+    if (value === 'yes') return `✅ ${name}: Sí`;
+    if (value === 'no') return `❌ ${name}: No`;
+    return `⏳ ${name}: Pendiente (tocar)`;
   }
 
   function renderLogItemHtml(log) {
@@ -898,11 +948,11 @@
     let inlineControls = '';
 
     if (log.type === 'feeding') {
-      const label = FEED_LABELS[log.subType] || 'Alimentación';
+      const label = FEED_LABELS[log.subType] || '🍼 Alimentación';
       title = `${label}${log.amount ? ` · ${escapeHtml(log.amount)}` : ''}`;
 
-      const burpClass = log.burp === 'yes' ? 'yes' : log.burp === 'no' ? 'no' : '';
-      const gasClass = log.gas === 'yes' ? 'yes' : log.gas === 'no' ? 'no' : '';
+      const burpClass = log.burp === 'yes' ? 'yes' : log.burp === 'no' ? 'no' : 'pending';
+      const gasClass = log.gas === 'yes' ? 'yes' : log.gas === 'no' ? 'no' : 'pending';
       inlineControls = `
         <div class="inline-gas-pills">
           <button type="button" class="gas-pill ${burpClass}" data-cycle-gas="burp" data-log-id="${log.id}">
@@ -914,28 +964,28 @@
         </div>
       `;
     } else if (log.type === 'diaper') {
-      if (log.pee && log.poop) title = 'Pañal: Pipí y Caca';
-      else if (log.poop) title = 'Pañal: Caca';
-      else title = 'Pañal: Pipí';
+      if (log.pee && log.poop) title = '🧷 Pañal: Pipí y Caca';
+      else if (log.poop) title = '💩 Pañal: Caca';
+      else title = '💧 Pañal: Pipí';
       if (log.poop && log.poopDetail) {
         extraMeta = ` · ${escapeHtml(log.poopDetail)}`;
       }
     } else if (log.type === 'sleep') {
       const durText = formatSleepDuration(log.sleepMinutes || 0);
-      title = `Sueño · ${durText}`;
+      title = `😴 Sueño · ${durText}`;
       const rangeStr = formatSleepRange(log);
       const qual = log.sleepQuality
         ? ` · ${log.sleepQuality.charAt(0).toUpperCase() + log.sleepQuality.slice(1)}`
         : '';
       extraMeta = `${rangeStr ? ` · ${rangeStr}` : ''}${qual}`;
     } else if (log.type === 'gas') {
-      if (log.burp && log.gas) title = 'Chanchos y peos';
-      else if (log.burp) title = 'Chanchos (eructos)';
-      else title = 'Peos (gases)';
+      if (log.burp && log.gas) title = '💨 Chanchos y peos';
+      else if (log.burp) title = '💨 Chanchos (eructos)';
+      else title = '💨 Peos (gases)';
     } else if (log.type === 'routine') {
-      title = log.routineType === 'bath' ? 'Baño diario' : 'Aseo diario';
+      title = log.routineType === 'bath' ? '🛁 Baño diario' : '🧼 Aseo diario';
     } else if (log.type === 'dose') {
-      title = `${escapeHtml(log.name)}${log.dosage ? ` (${escapeHtml(log.dosage)})` : ''} — ${
+      title = `💊 ${escapeHtml(log.name)}${log.dosage ? ` (${escapeHtml(log.dosage)})` : ''} — ${
         log.status === 'taken' ? 'Tomada' : 'No tomada'
       }`;
     }
@@ -972,7 +1022,7 @@
         ${
           log.type !== 'dose'
             ? `<div class="log-footer-actions">
-                 <button type="button" class="btn btn-ghost btn-xs" data-edit-log-time="${log.id}">Editar hora</button>
+                 <button type="button" class="btn btn-ghost btn-xs" data-edit-log-time="${log.id}">Editar</button>
                  <button type="button" class="btn btn-danger-soft btn-xs" data-delete-log="${log.id}">Eliminar</button>
                </div>`
             : ''
@@ -981,12 +1031,9 @@
     `;
   }
 
-  async function cycleFeedingGas(logId, field) {
+  async function setFeedingGasValue(logId, field, nextVal) {
     const log = state.data.logs.find((l) => l.id === logId);
     if (!log) return;
-    const order = ['pending', 'yes', 'no'];
-    const current = log[field] || 'pending';
-    const nextVal = order[(order.indexOf(current) + 1) % order.length];
     log[field] = nextVal;
     renderDashboard();
     if (state.activeTab === 'history') renderHistory();
@@ -1000,6 +1047,15 @@
       showToast(err.message);
       await refreshFromCloud(true);
     }
+  }
+
+  async function cycleFeedingGas(logId, field) {
+    const log = state.data.logs.find((l) => l.id === logId);
+    if (!log) return;
+    const order = ['pending', 'yes', 'no'];
+    const current = log[field] || 'pending';
+    const nextVal = order[(order.indexOf(current) + 1) % order.length];
+    await setFeedingGasValue(logId, field, nextVal);
   }
 
   // ==========================================================================
@@ -1061,18 +1117,43 @@
     `;
   }
 
+  function triClass(current, val) {
+    if (current !== val) return '';
+    return val === 'yes' ? 'active-yes' : val === 'no' ? 'active-no' : 'active-pending';
+  }
+
   function openLogModal(kind, options = {}) {
-    const nowParts = toLocalDateTimeInputs(options.initialDate || new Date());
+    const editLog = options.editLog || null;
+    const isEdit = Boolean(editLog);
+    const baseDate = editLog ? new Date(editLog.timestamp) : options.initialDate || new Date();
+    const nowParts = toLocalDateTimeInputs(baseDate);
+
+    const initialDiaperMode = editLog
+      ? editLog.pee && editLog.poop
+        ? 'both'
+        : editLog.poop
+        ? 'poop'
+        : 'pee'
+      : 'pee';
+    const initialGasMode = editLog
+      ? editLog.burp && editLog.gas
+        ? 'both'
+        : editLog.gas
+        ? 'gas'
+        : 'burp'
+      : 'burp';
+
     state.modalContext = {
       kind,
       ...options,
-      subType: options.defaultSubType || 'formula',
-      burp: 'pending',
-      gas: 'pending',
-      diaperMode: 'pee',
-      poopDetail: 'Normal',
-      gasMode: 'burp',
-      sleepQuality: 'tranquilo',
+      editLogId: editLog ? editLog.id : null,
+      subType: editLog?.subType || options.defaultSubType || 'formula',
+      burp: editLog?.type === 'feeding' ? editLog.burp || 'pending' : 'pending',
+      gas: editLog?.type === 'feeding' ? editLog.gas || 'pending' : 'pending',
+      diaperMode: initialDiaperMode,
+      poopDetail: editLog?.poopDetail || 'Normal',
+      gasMode: initialGasMode,
+      sleepQuality: editLog?.sleepQuality || 'tranquilo',
       selectedPhotoFile: null,
     };
 
@@ -1080,7 +1161,7 @@
     const bodyEl = $('log-modal-body');
 
     if (kind === 'feeding') {
-      titleEl.textContent = 'Registrar alimentación';
+      titleEl.textContent = isEdit ? '🍼 Editar alimentación' : '🍼 Registrar alimentación';
       bodyEl.innerHTML = `
         <div class="field">
           <label>Tipo de alimentación</label>
@@ -1098,56 +1179,62 @@
 
         <div class="field">
           <label for="modal-amount">Cantidad o duración (opcional)</label>
-          <input id="modal-amount" class="input" type="text" placeholder="Ej. 120 ml, 15 min" />
+          <input id="modal-amount" class="input" type="text" value="${escapeHtml(editLog?.amount || '')}" placeholder="Ej. 120 ml, 15 min" />
         </div>
 
         ${timeFieldHtml(nowParts.date, nowParts.time)}
 
         <div class="post-feed-box">
-          <h4>Después de comer</h4>
+          <h4>💨 Después de comer (puedes dejarlo pendiente y marcar después)</h4>
           <div class="tri-row">
             <span class="tri-label">Chanchos (eructos)</span>
             <div class="tri-btns" data-tri-group="burp">
-              <button type="button" class="tri-btn" data-val="yes">Sí</button>
-              <button type="button" class="tri-btn" data-val="no">No</button>
-              <button type="button" class="tri-btn active-pending" data-val="pending">Pendiente</button>
+              <button type="button" class="tri-btn ${triClass(state.modalContext.burp, 'yes')}" data-val="yes">Sí</button>
+              <button type="button" class="tri-btn ${triClass(state.modalContext.burp, 'no')}" data-val="no">No</button>
+              <button type="button" class="tri-btn ${triClass(state.modalContext.burp, 'pending')}" data-val="pending">Pendiente</button>
             </div>
           </div>
           <div class="tri-row">
             <span class="tri-label">Peos (gases)</span>
             <div class="tri-btns" data-tri-group="gas">
-              <button type="button" class="tri-btn" data-val="yes">Sí</button>
-              <button type="button" class="tri-btn" data-val="no">No</button>
-              <button type="button" class="tri-btn active-pending" data-val="pending">Pendiente</button>
+              <button type="button" class="tri-btn ${triClass(state.modalContext.gas, 'yes')}" data-val="yes">Sí</button>
+              <button type="button" class="tri-btn ${triClass(state.modalContext.gas, 'no')}" data-val="no">No</button>
+              <button type="button" class="tri-btn ${triClass(state.modalContext.gas, 'pending')}" data-val="pending">Pendiente</button>
             </div>
           </div>
         </div>
 
         <div class="field">
           <label for="modal-note">Nota opcional</label>
-          <input id="modal-note" class="input" type="text" placeholder="Ej. Tomó tranquilo" />
+          <input id="modal-note" class="input" type="text" value="${escapeHtml(editLog?.note || '')}" placeholder="Ej. Tomó tranquilo" />
         </div>
         ${photoPickerHtml(false)}
       `;
     } else if (kind === 'diaper') {
-      titleEl.textContent = 'Registrar pañal';
+      const dm = state.modalContext.diaperMode;
+      const showPoop = dm === 'poop' || dm === 'both';
+      titleEl.textContent = isEdit ? '🧷 Editar pañal' : '🧷 Registrar pañal';
       bodyEl.innerHTML = `
         <div class="field">
           <label>Contenido</label>
           <div class="chip-group" id="modal-diaper-chips">
-            <button type="button" class="chip selected" data-diaper-mode="pee">Pipí</button>
-            <button type="button" class="chip" data-diaper-mode="poop">Caca</button>
-            <button type="button" class="chip" data-diaper-mode="both">Pipí y Caca</button>
+            <button type="button" class="chip ${dm === 'pee' ? 'selected' : ''}" data-diaper-mode="pee">💧 Pipí</button>
+            <button type="button" class="chip ${dm === 'poop' ? 'selected' : ''}" data-diaper-mode="poop">💩 Caca</button>
+            <button type="button" class="chip ${dm === 'both' ? 'selected' : ''}" data-diaper-mode="both">💧💩 Pipí y Caca</button>
           </div>
         </div>
 
-        <div id="poop-detail-wrap" class="field hidden">
+        <div id="poop-detail-wrap" class="field ${showPoop ? '' : 'hidden'}">
           <label>Consistencia de la caca</label>
           <div class="chip-group" id="modal-poop-chips">
-            <button type="button" class="chip selected" data-poop-detail="Normal">Normal</button>
-            <button type="button" class="chip" data-poop-detail="Blanda">Blanda</button>
-            <button type="button" class="chip" data-poop-detail="Líquida">Líquida</button>
-            <button type="button" class="chip" data-poop-detail="Dura">Dura</button>
+            ${['Normal', 'Blanda', 'Líquida', 'Dura']
+              .map(
+                (opt) =>
+                  `<button type="button" class="chip ${
+                    state.modalContext.poopDetail === opt ? 'selected' : ''
+                  }" data-poop-detail="${opt}">${opt}</button>`
+              )
+              .join('')}
           </div>
         </div>
 
@@ -1155,30 +1242,41 @@
 
         <div class="field">
           <label for="modal-note">Nota opcional</label>
-          <input id="modal-note" class="input" type="text" placeholder="Ej. Cambio con crema" />
+          <input id="modal-note" class="input" type="text" value="${escapeHtml(editLog?.note || '')}" placeholder="Ej. Cambio con crema" />
         </div>
         ${photoPickerHtml(false)}
       `;
     } else if (kind === 'sleep') {
-      const endDate = new Date();
-      const startDate = new Date(endDate.getTime() - 60 * 60000);
+      const endDate = editLog?.sleepEndAt ? new Date(editLog.sleepEndAt) : new Date();
+      const startDate = editLog ? new Date(editLog.timestamp) : new Date(endDate.getTime() - 60 * 60000);
       const startParts = toLocalDateTimeInputs(startDate);
       const endParts = toLocalDateTimeInputs(endDate);
-      titleEl.textContent = 'Registrar sueño';
+      const initMins = Math.max(1, Math.round((endDate.getTime() - startDate.getTime()) / 60000));
+      const sq = state.modalContext.sleepQuality;
+      titleEl.textContent = isEdit ? '😴 Editar sueño' : '😴 Registrar sueño';
       bodyEl.innerHTML = `
-        <div id="sleep-duration-banner" class="sleep-duration-banner num">Duración total: 1 h</div>
+        <div id="sleep-duration-banner" class="sleep-duration-banner num">Duración total: ${formatSleepDuration(
+          initMins
+        )}</div>
 
         <div class="field">
           <label>Duración rápida (calcula desde ahora)</label>
           <div class="chip-group" id="modal-sleep-presets">
-            <button type="button" class="chip" data-sleep-mins="30">30 min</button>
-            <button type="button" class="chip" data-sleep-mins="45">45 min</button>
-            <button type="button" class="chip selected" data-sleep-mins="60">1 h</button>
-            <button type="button" class="chip" data-sleep-mins="90">1 h 30 m</button>
-            <button type="button" class="chip" data-sleep-mins="120">2 h</button>
-            <button type="button" class="chip" data-sleep-mins="180">3 h</button>
-            <button type="button" class="chip" data-sleep-mins="360">6 h</button>
-            <button type="button" class="chip" data-sleep-mins="480">8 h</button>
+            ${[
+              [30, '30 min'],
+              [45, '45 min'],
+              [60, '1 h'],
+              [90, '1 h 30 m'],
+              [120, '2 h'],
+              [180, '3 h'],
+              [360, '6 h'],
+              [480, '8 h'],
+            ]
+              .map(
+                ([m, lbl]) =>
+                  `<button type="button" class="chip ${!isEdit && m === 60 ? 'selected' : ''}" data-sleep-mins="${m}">${lbl}</button>`
+              )
+              .join('')}
           </div>
         </div>
 
@@ -1201,27 +1299,28 @@
         <div class="field">
           <label>Calidad del sueño</label>
           <div class="chip-group" id="modal-sleep-quality">
-            <button type="button" class="chip selected" data-sleep-qual="tranquilo">Tranquilo</button>
-            <button type="button" class="chip" data-sleep-qual="inquieto">Inquieto</button>
-            <button type="button" class="chip" data-sleep-qual="interrumpido">Interrumpido</button>
+            <button type="button" class="chip ${sq === 'tranquilo' ? 'selected' : ''}" data-sleep-qual="tranquilo">Tranquilo</button>
+            <button type="button" class="chip ${sq === 'inquieto' ? 'selected' : ''}" data-sleep-qual="inquieto">Inquieto</button>
+            <button type="button" class="chip ${sq === 'interrumpido' ? 'selected' : ''}" data-sleep-qual="interrumpido">Interrumpido</button>
           </div>
         </div>
 
         <div class="field">
           <label for="modal-note">Nota opcional</label>
-          <input id="modal-note" class="input" type="text" placeholder="Ej. Siesta de la tarde, durmió corrido" />
+          <input id="modal-note" class="input" type="text" value="${escapeHtml(editLog?.note || '')}" placeholder="Ej. Siesta de la tarde, durmió corrido" />
         </div>
         ${photoPickerHtml(false)}
       `;
     } else if (kind === 'gas') {
-      titleEl.textContent = 'Registrar chanchos o peos';
+      const gm = state.modalContext.gasMode;
+      titleEl.textContent = isEdit ? '💨 Editar chanchos o peos' : '💨 Registrar chanchos o peos';
       bodyEl.innerHTML = `
         <div class="field">
           <label>Selección</label>
           <div class="chip-group" id="modal-gas-chips">
-            <button type="button" class="chip selected" data-gas-mode="burp">Chanchos</button>
-            <button type="button" class="chip" data-gas-mode="gas">Peos</button>
-            <button type="button" class="chip" data-gas-mode="both">Chanchos y peos</button>
+            <button type="button" class="chip ${gm === 'burp' ? 'selected' : ''}" data-gas-mode="burp">💨 Chanchos</button>
+            <button type="button" class="chip ${gm === 'gas' ? 'selected' : ''}" data-gas-mode="gas">💨 Peos</button>
+            <button type="button" class="chip ${gm === 'both' ? 'selected' : ''}" data-gas-mode="both">💨 Chanchos y peos</button>
           </div>
         </div>
 
@@ -1229,17 +1328,21 @@
 
         <div class="field">
           <label for="modal-note">Nota opcional</label>
-          <input id="modal-note" class="input" type="text" placeholder="Ej. Después de comer" />
+          <input id="modal-note" class="input" type="text" value="${escapeHtml(editLog?.note || '')}" placeholder="Ej. Después de comer" />
         </div>
         ${photoPickerHtml(false)}
       `;
     } else if (kind === 'routine') {
-      const isBath = options.routineType === 'bath';
+      const rType = editLog?.routineType || options.routineType;
+      state.modalContext.routineType = rType;
+      const isBath = rType === 'bath';
       const todayKey = getDateKey(new Date());
-      const existing = ensureDayRoutine(state.data, todayKey)[options.routineType];
+      const existing = editLog
+        ? { timestamp: editLog.timestamp, note: editLog.note }
+        : ensureDayRoutine(state.data, todayKey)[rType];
       const parts = existing.timestamp ? toLocalDateTimeInputs(existing.timestamp) : nowParts;
 
-      titleEl.textContent = isBath ? 'Baño diario' : 'Aseo diario';
+      titleEl.textContent = isBath ? '🛁 Baño diario' : '🧼 Aseo diario';
       bodyEl.innerHTML = `
         ${timeFieldHtml(parts.date, parts.time, isBath ? 'Hora del baño' : 'Hora del aseo')}
         <div class="field">
@@ -1251,37 +1354,13 @@
         ${photoPickerHtml(false)}
       `;
     } else if (kind === 'photo') {
-      titleEl.textContent = 'Subir foto de Elian';
+      titleEl.textContent = '📸 Subir foto de Elian';
       bodyEl.innerHTML = `
         ${photoPickerHtml(true)}
         ${timeFieldHtml(nowParts.date, nowParts.time, 'Fecha y hora de la foto')}
         <div class="field">
           <label for="modal-note">Descripción o recuerdo (opcional)</label>
           <input id="modal-note" class="input" type="text" placeholder="Ej. Sonriendo después del baño" />
-        </div>
-      `;
-    } else if (kind === 'edit-log-time') {
-      const log = state.data.logs.find((l) => l.id === options.logId);
-      if (!log) return;
-      const parts = toLocalDateTimeInputs(log.timestamp);
-      const endParts = log.type === 'sleep' && log.sleepEndAt ? toLocalDateTimeInputs(log.sleepEndAt) : null;
-      titleEl.textContent = log.type === 'sleep' ? 'Editar horario de sueño' : 'Editar hora del registro';
-      bodyEl.innerHTML = `
-        ${timeFieldHtml(parts.date, parts.time, log.type === 'sleep' ? 'Hora en que se durmió' : 'Nueva fecha y hora')}
-        ${
-          endParts
-            ? `<div class="field">
-                 <label>Hora en que despertó</label>
-                 <div class="field-row">
-                   <input id="modal-sleep-end-date" class="input num" type="date" value="${endParts.date}" required />
-                   <input id="modal-sleep-end-time" class="input num" type="time" value="${endParts.time}" required />
-                 </div>
-               </div>`
-            : ''
-        }
-        <div class="field">
-          <label for="modal-note">Nota</label>
-          <input id="modal-note" class="input" type="text" value="${escapeHtml(log.note || '')}" />
         </div>
       `;
     } else if (kind === 'edit-dose-time') {
@@ -1361,60 +1440,85 @@
         showToast('Foto guardada en Google Drive');
       } else if (ctx.kind === 'feeding') {
         const amount = $('modal-amount').value.trim();
-        const created = await insertLog(
-          {
-            type: 'feeding',
+        let targetId = ctx.editLogId;
+        if (targetId) {
+          await updateLog(targetId, {
             subType: ctx.subType,
             amount,
             burp: ctx.burp,
             gas: ctx.gas,
             timestamp,
             note,
-            caregiver: state.user.name,
-          },
-          state.user.id
-        );
+          });
+        } else {
+          const created = await insertLog(
+            {
+              type: 'feeding',
+              subType: ctx.subType,
+              amount,
+              burp: ctx.burp,
+              gas: ctx.gas,
+              timestamp,
+              note,
+              caregiver: state.user.name,
+            },
+            state.user.id
+          );
+          targetId = created.id;
+        }
         if (photoFile) {
           submitBtn.textContent = 'Subiendo foto...';
           await uploadPhotoToDrive({
             file: photoFile,
             category: 'feeding',
             caption: note || `${FEED_LABELS[ctx.subType] || 'Alimentación'}${amount ? ` · ${amount}` : ''}`,
-            logId: created.id,
+            logId: targetId,
             takenAt: timestamp,
           });
         }
         closeLogModal();
         await refreshFromCloud(true);
-        showToast(photoFile ? 'Alimentación y foto guardadas' : 'Alimentación registrada');
+        showToast(ctx.editLogId ? 'Alimentación actualizada' : photoFile ? 'Alimentación y foto guardadas' : 'Alimentación registrada');
       } else if (ctx.kind === 'diaper') {
         const pee = ctx.diaperMode === 'pee' || ctx.diaperMode === 'both';
         const poop = ctx.diaperMode === 'poop' || ctx.diaperMode === 'both';
-        const created = await insertLog(
-          {
-            type: 'diaper',
+        let targetId = ctx.editLogId;
+        if (targetId) {
+          await updateLog(targetId, {
             pee,
             poop,
             poopDetail: poop ? ctx.poopDetail : '',
             timestamp,
             note,
-            caregiver: state.user.name,
-          },
-          state.user.id
-        );
+          });
+        } else {
+          const created = await insertLog(
+            {
+              type: 'diaper',
+              pee,
+              poop,
+              poopDetail: poop ? ctx.poopDetail : '',
+              timestamp,
+              note,
+              caregiver: state.user.name,
+            },
+            state.user.id
+          );
+          targetId = created.id;
+        }
         if (photoFile) {
           submitBtn.textContent = 'Subiendo foto...';
           await uploadPhotoToDrive({
             file: photoFile,
             category: 'diaper',
             caption: note || 'Registro de pañal',
-            logId: created.id,
+            logId: targetId,
             takenAt: timestamp,
           });
         }
         closeLogModal();
         await refreshFromCloud(true);
-        showToast(photoFile ? 'Pañal y foto guardados' : 'Pañal registrado');
+        showToast(ctx.editLogId ? 'Pañal actualizado' : photoFile ? 'Pañal y foto guardados' : 'Pañal registrado');
       } else if (ctx.kind === 'sleep') {
         const endDateStr = $('modal-sleep-end-date').value;
         const endTimeStr = $('modal-sleep-end-time').value;
@@ -1425,60 +1529,96 @@
           showToast('La hora en que despertó debe ser posterior a la hora en que se durmió');
           return;
         }
-        const created = await insertLog(
-          {
-            type: 'sleep',
+        let targetId = ctx.editLogId;
+        if (targetId) {
+          await updateLog(targetId, {
             timestamp: startObj.toISOString(),
             sleepEndAt: endObj.toISOString(),
             sleepMinutes: diffMin,
             sleepQuality: ctx.sleepQuality || 'tranquilo',
             note,
-            caregiver: state.user.name,
-          },
-          state.user.id
-        );
+          });
+        } else {
+          const created = await insertLog(
+            {
+              type: 'sleep',
+              timestamp: startObj.toISOString(),
+              sleepEndAt: endObj.toISOString(),
+              sleepMinutes: diffMin,
+              sleepQuality: ctx.sleepQuality || 'tranquilo',
+              note,
+              caregiver: state.user.name,
+            },
+            state.user.id
+          );
+          targetId = created.id;
+        }
         if (photoFile) {
           submitBtn.textContent = 'Subiendo foto...';
           await uploadPhotoToDrive({
             file: photoFile,
             category: 'recuerdo',
             caption: note || `Sueño · ${formatSleepDuration(diffMin)}`,
-            logId: created.id,
+            logId: targetId,
             takenAt: startObj.toISOString(),
           });
         }
         closeLogModal();
         await refreshFromCloud(true);
-        showToast(`Sueño registrado (${formatSleepDuration(diffMin)})`);
+        showToast(ctx.editLogId ? `Sueño actualizado (${formatSleepDuration(diffMin)})` : `Sueño registrado (${formatSleepDuration(diffMin)})`);
       } else if (ctx.kind === 'gas') {
         const burp = ctx.gasMode === 'burp' || ctx.gasMode === 'both';
         const gas = ctx.gasMode === 'gas' || ctx.gasMode === 'both';
-        const created = await insertLog(
-          {
-            type: 'gas',
-            burp,
-            gas,
+        let targetId = ctx.editLogId;
+        if (targetId) {
+          await updateLog(targetId, {
+            gasBurp: burp,
+            gasFart: gas,
             timestamp,
             note,
-            caregiver: state.user.name,
-          },
-          state.user.id
-        );
+          });
+        } else {
+          const created = await insertLog(
+            {
+              type: 'gas',
+              burp,
+              gas,
+              timestamp,
+              note,
+              caregiver: state.user.name,
+            },
+            state.user.id
+          );
+          targetId = created.id;
+        }
         if (photoFile) {
           submitBtn.textContent = 'Subiendo foto...';
           await uploadPhotoToDrive({
             file: photoFile,
             category: 'gas',
             caption: note || 'Chanchos / peos',
-            logId: created.id,
+            logId: targetId,
             takenAt: timestamp,
           });
         }
         closeLogModal();
         await refreshFromCloud(true);
-        showToast(photoFile ? 'Registro y foto guardados' : 'Chanchos / peos registrados');
+        showToast(ctx.editLogId ? 'Registro actualizado' : photoFile ? 'Registro y foto guardados' : 'Chanchos / peos registrados');
       } else if (ctx.kind === 'routine') {
-        const logId = await markRoutine(ctx.routineType, timestamp, note);
+        let logId = ctx.editLogId;
+        if (logId) {
+          await updateLog(logId, { timestamp, note });
+          const dk = getDateKey(timestamp);
+          const r = ensureDayRoutine(state.data, dk);
+          r[ctx.routineType].done = true;
+          r[ctx.routineType].timestamp = timestamp;
+          r[ctx.routineType].note = note;
+          await upsertDailyRoutine(dk, r);
+          await refreshFromCloud(true);
+          showToast('Rutina actualizada');
+        } else {
+          logId = await markRoutine(ctx.routineType, timestamp, note);
+        }
         if (photoFile) {
           submitBtn.textContent = 'Subiendo foto...';
           await uploadPhotoToDrive({
@@ -1492,33 +1632,6 @@
           showToast('Rutina y foto guardadas en Drive');
         }
         closeLogModal();
-      } else if (ctx.kind === 'edit-log-time') {
-        const log = state.data.logs.find((l) => l.id === ctx.logId);
-        if (log) {
-          const patch = { timestamp, note };
-          if (log.type === 'sleep' && $('modal-sleep-end-date')) {
-            const endObj = combineDateTime($('modal-sleep-end-date').value, $('modal-sleep-end-time').value);
-            const diffMin = Math.round((endObj.getTime() - new Date(timestamp).getTime()) / 60000);
-            if (diffMin <= 0) {
-              showToast('La hora en que despertó debe ser posterior a la hora en que se durmió');
-              return;
-            }
-            patch.sleepEndAt = endObj.toISOString();
-            patch.sleepMinutes = diffMin;
-          }
-          await updateLog(log.id, patch);
-          if (log.type === 'routine') {
-            const dk = getDateKey(timestamp);
-            const r = ensureDayRoutine(state.data, dk);
-            r[log.routineType].done = true;
-            r[log.routineType].timestamp = timestamp;
-            r[log.routineType].note = note;
-            await upsertDailyRoutine(dk, r);
-          }
-          closeLogModal();
-          await refreshFromCloud(true);
-          showToast('Hora actualizada');
-        }
       } else if (ctx.kind === 'edit-dose-time') {
         closeLogModal();
         await markDoseStatus(ctx.scheduleId, ctx.doseId, 'taken', timestamp);
@@ -2429,6 +2542,12 @@
         return;
       }
 
+      const setGasBtn = e.target.closest('[data-set-gas]');
+      if (setGasBtn) {
+        await setFeedingGasValue(setGasBtn.dataset.logId, setGasBtn.dataset.setGas, setGasBtn.dataset.gasVal);
+        return;
+      }
+
       const gasToggle = e.target.closest('[data-cycle-gas]');
       if (gasToggle) {
         await cycleFeedingGas(gasToggle.dataset.logId, gasToggle.dataset.cycleGas);
@@ -2437,7 +2556,10 @@
 
       const editLogBtn = e.target.closest('[data-edit-log-time]');
       if (editLogBtn) {
-        openLogModal('edit-log-time', { logId: editLogBtn.dataset.editLogTime });
+        const log = state.data.logs.find((l) => l.id === editLogBtn.dataset.editLogTime);
+        if (log) {
+          openLogModal(log.type, { editLog: log, routineType: log.routineType || undefined });
+        }
         return;
       }
 

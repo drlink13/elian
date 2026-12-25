@@ -46,6 +46,9 @@
     uploadPhotoToDrive,
     getFullPhotoFromDrive,
     deletePhotoFromDrive,
+    detectLegacyLocalData,
+    dismissLegacyLocalData,
+    migrateLegacyLocalDataToCloud,
   } = CB.storage;
 
   const state = {
@@ -216,6 +219,7 @@
 
     initScheduleFormDefaults();
     await refreshFromCloud(false);
+    checkLegacyMigrationBanner();
     if (isAdmin) loadAdminDriveSetup();
     syncSettingsForms();
     switchTab('dashboard');
@@ -1570,6 +1574,22 @@
     }
   }
 
+  function checkLegacyMigrationBanner() {
+    const legacy = detectLegacyLocalData();
+    const banner = $('legacy-migrate-banner');
+    if (!legacy) {
+      banner.classList.add('hidden');
+      return;
+    }
+    const parts = [];
+    if (legacy.logs.length > 0) parts.push(`${legacy.logs.length} registros`);
+    if (legacy.schedules.length > 0) parts.push(`${legacy.schedules.length} indicaciones`);
+    if (legacy.routineDaysCount > 0) parts.push(`${legacy.routineDaysCount} días de rutina`);
+    if (legacy.fixedReminders.length > 0) parts.push(`${legacy.fixedReminders.length} recordatorios`);
+    $('legacy-migrate-summary').textContent = `Encontramos ${parts.join(', ')} guardados antes de activar la nube. Puedes subirlos ahora a la bitácora compartida de Elian.`;
+    banner.classList.remove('hidden');
+  }
+
   // ==========================================================================
   // Tab 4: Gestión de Usuarios (Admin) y Recordatorios
   // ==========================================================================
@@ -1655,6 +1675,34 @@
 
     $('btn-goto-schedules').addEventListener('click', () => switchTab('schedules'));
     $('btn-goto-history').addEventListener('click', () => switchTab('history'));
+
+    $('btn-migrate-legacy').addEventListener('click', async () => {
+      const legacy = detectLegacyLocalData();
+      if (!legacy) {
+        $('legacy-migrate-banner').classList.add('hidden');
+        return;
+      }
+      const btn = $('btn-migrate-legacy');
+      btn.disabled = true;
+      btn.textContent = 'Subiendo datos...';
+      try {
+        await migrateLegacyLocalDataToCloud(legacy, state.user, state.data.settings);
+        $('legacy-migrate-banner').classList.add('hidden');
+        await refreshFromCloud(true);
+        showToast('Datos anteriores recuperados y guardados en la nube');
+      } catch (err) {
+        showToast(err.message || 'No se pudieron migrar los datos');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Recuperar y subir a la nube';
+      }
+    });
+
+    $('btn-dismiss-legacy').addEventListener('click', () => {
+      dismissLegacyLocalData();
+      $('legacy-migrate-banner').classList.add('hidden');
+      showToast('Aviso descartado');
+    });
     $('btn-logout').addEventListener('click', () => logout());
     $('btn-open-alerts').addEventListener('click', openLoginAlertsModal);
 

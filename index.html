@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261225-7" />
+  <link rel="stylesheet" href="./styles.css?v=20261225-8" />
 </head>
 <body>
   <!-- ====================================================================
@@ -122,35 +122,62 @@
 
         <div class="card">
           <div class="card-head">
-            <h2>Registro rápido</h2>
+            <h2>⚡ Registro rápido</h2>
             <span class="card-meta">Hora actual o editable</span>
           </div>
           <div class="quick-grid">
             <button class="action-tile" data-quick="feeding" type="button">
-              <strong>Comió / Leche</strong>
-              <span>Fórmula, pecho, papilla, chanchos y peos</span>
+              <div class="quick-icon-badge" aria-hidden="true">🍼</div>
+              <div class="action-tile-copy">
+                <strong>Comió / Leche</strong>
+                <span>Fórmula, pecho, papilla</span>
+              </div>
             </button>
             <button class="action-tile cat-diaper" data-quick="diaper" type="button">
-              <strong>Pipí / Caca</strong>
-              <span>Cambio de pañal</span>
+              <div class="quick-icon-badge" aria-hidden="true">🧷</div>
+              <div class="action-tile-copy">
+                <strong>Pipí / Caca</strong>
+                <span>Cambio de pañal</span>
+              </div>
             </button>
             <button class="action-tile cat-sleep" data-quick="sleep" type="button">
-              <strong>Sueño</strong>
-              <span>Registrar horas dormidas</span>
+              <div class="quick-icon-badge" aria-hidden="true">😴</div>
+              <div class="action-tile-copy">
+                <strong>Sueño</strong>
+                <span>Horas dormidas</span>
+              </div>
             </button>
             <button class="action-tile cat-gas" data-quick="gas" type="button">
-              <strong>Chanchos / Peos</strong>
-              <span>Eructos o gases después de comer</span>
+              <div class="quick-icon-badge" aria-hidden="true">💨</div>
+              <div class="action-tile-copy">
+                <strong>Chanchos / Peos</strong>
+                <span>Eructos o gases</span>
+              </div>
             </button>
             <button class="action-tile cat-med" data-quick="new-schedule" type="button">
-              <strong>Nueva indicación</strong>
-              <span>Pastillas o cuidados cada X horas</span>
+              <div class="quick-icon-badge" aria-hidden="true">💊</div>
+              <div class="action-tile-copy">
+                <strong>Indicación</strong>
+                <span>Pastillas o eventos</span>
+              </div>
             </button>
             <button class="action-tile cat-photo" data-quick="photo" type="button">
-              <strong>Subir foto</strong>
-              <span>Guardar en Google Drive</span>
+              <div class="quick-icon-badge" aria-hidden="true">📸</div>
+              <div class="action-tile-copy">
+                <strong>Subir foto</strong>
+                <span>Cámara o galería</span>
+              </div>
             </button>
           </div>
+        </div>
+
+        <!-- Aviso rápido para marcar chanchos/peos pendientes después de la última toma -->
+        <div id="pending-post-feed-card" class="card pending-post-feed hidden">
+          <div class="card-head" style="margin-bottom:8px;">
+            <h2>💨 Pendiente después de comer</h2>
+            <span id="pending-post-feed-meta" class="card-meta"></span>
+          </div>
+          <div id="pending-post-feed-body"></div>
         </div>
 
         <div class="card">
@@ -632,9 +659,9 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script defer src="./js/schedule.js?v=20261225-7"></script>
-  <script defer src="./js/storage.js?v=20261225-7"></script>
-  <script defer src="./js/charts.js?v=20261225-7"></script>
-  <script defer src="./js/app.js?v=20261225-7"></script>
+  <script defer src="./js/schedule.js?v=20261225-8"></script>
+  <script defer src="./js/storage.js?v=20261225-8"></script>
+  <script defer src="./js/charts.js?v=20261225-8"></script>
+  <script defer src="./js/app.js?v=20261225-8"></script>
 </body>
 </html>

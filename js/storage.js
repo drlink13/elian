@@ -307,8 +307,15 @@
     const dbPatch = {};
     if (patch.timestamp !== undefined) dbPatch.occurred_at = patch.timestamp;
     if (patch.note !== undefined) dbPatch.note = patch.note;
+    if (patch.subType !== undefined) dbPatch.sub_type = patch.subType;
+    if (patch.amount !== undefined) dbPatch.amount = patch.amount;
     if (patch.burp !== undefined) dbPatch.burp = patch.burp;
     if (patch.gas !== undefined) dbPatch.gas = patch.gas;
+    if (patch.pee !== undefined) dbPatch.pee = Boolean(patch.pee);
+    if (patch.poop !== undefined) dbPatch.poop = Boolean(patch.poop);
+    if (patch.poopDetail !== undefined) dbPatch.poop_detail = patch.poopDetail;
+    if (patch.gasBurp !== undefined) dbPatch.gas_burp = Boolean(patch.gasBurp);
+    if (patch.gasFart !== undefined) dbPatch.gas_fart = Boolean(patch.gasFart);
     if (patch.sleepEndAt !== undefined) dbPatch.sleep_end_at = patch.sleepEndAt;
     if (patch.sleepMinutes !== undefined) dbPatch.sleep_minutes = Number(patch.sleepMinutes || 0);
     if (patch.sleepQuality !== undefined) dbPatch.sleep_quality = patch.sleepQuality || null;

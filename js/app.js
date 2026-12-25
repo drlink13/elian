@@ -54,12 +54,22 @@
     migrateLegacyLocalDataToCloud,
   } = CB.storage;
 
+  const {
+    formatSleepDuration,
+    buildAnalytics,
+    drawSingleBarChart,
+    drawGroupedBarChart,
+    formatSleepRange,
+  } = CB.charts;
+
   const state = {
     user: null,
     data: null,
     caregivers: [],
     driveStatus: { configured: false, folderUrl: '' },
     activeTab: 'dashboard',
+    dashPeriod: 'daily',
+    dashAnchorDate: new Date(),
     historyView: 'logs',
     historyDate: getDateKey(new Date()),
     historyFilter: 'all',
@@ -427,7 +437,9 @@
       panel.classList.toggle('hidden', panel.id !== `tab-${tabName}`);
     });
 
-    if (tabName === 'schedules') {
+    if (tabName === 'analytics') {
+      requestAnimationFrame(() => renderAnalyticsDashboard());
+    } else if (tabName === 'schedules') {
       renderSchedulePreview();
       renderSchedulesList();
     } else if (tabName === 'history') {
@@ -452,6 +464,7 @@
     renderHeader();
     renderLiveAlerts();
     renderDashboard();
+    if (state.activeTab === 'analytics') renderAnalyticsDashboard();
     renderSchedulesList();
     renderHistory();
     renderPhotosGallery();
@@ -907,6 +920,14 @@
       if (log.poop && log.poopDetail) {
         extraMeta = ` · ${escapeHtml(log.poopDetail)}`;
       }
+    } else if (log.type === 'sleep') {
+      const durText = formatSleepDuration(log.sleepMinutes || 0);
+      title = `Sueño · ${durText}`;
+      const rangeStr = formatSleepRange(log);
+      const qual = log.sleepQuality
+        ? ` · ${log.sleepQuality.charAt(0).toUpperCase() + log.sleepQuality.slice(1)}`
+        : '';
+      extraMeta = `${rangeStr ? ` · ${rangeStr}` : ''}${qual}`;
     } else if (log.type === 'gas') {
       if (log.burp && log.gas) title = 'Chanchos y peos';
       else if (log.burp) title = 'Chanchos (eructos)';
@@ -1051,6 +1072,7 @@
       diaperMode: 'pee',
       poopDetail: 'Normal',
       gasMode: 'burp',
+      sleepQuality: 'tranquilo',
       selectedPhotoFile: null,
     };
 
@@ -1137,6 +1159,60 @@
         </div>
         ${photoPickerHtml(false)}
       `;
+    } else if (kind === 'sleep') {
+      const endDate = new Date();
+      const startDate = new Date(endDate.getTime() - 60 * 60000);
+      const startParts = toLocalDateTimeInputs(startDate);
+      const endParts = toLocalDateTimeInputs(endDate);
+      titleEl.textContent = 'Registrar sueño';
+      bodyEl.innerHTML = `
+        <div id="sleep-duration-banner" class="sleep-duration-banner num">Duración total: 1 h</div>
+
+        <div class="field">
+          <label>Duración rápida (calcula desde ahora)</label>
+          <div class="chip-group" id="modal-sleep-presets">
+            <button type="button" class="chip" data-sleep-mins="30">30 min</button>
+            <button type="button" class="chip" data-sleep-mins="45">45 min</button>
+            <button type="button" class="chip selected" data-sleep-mins="60">1 h</button>
+            <button type="button" class="chip" data-sleep-mins="90">1 h 30 m</button>
+            <button type="button" class="chip" data-sleep-mins="120">2 h</button>
+            <button type="button" class="chip" data-sleep-mins="180">3 h</button>
+            <button type="button" class="chip" data-sleep-mins="360">6 h</button>
+            <button type="button" class="chip" data-sleep-mins="480">8 h</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Hora en que se durmió</label>
+          <div class="field-row">
+            <input id="modal-date" class="input num" type="date" value="${startParts.date}" required />
+            <input id="modal-time" class="input num" type="time" value="${startParts.time}" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Hora en que despertó</label>
+          <div class="field-row">
+            <input id="modal-sleep-end-date" class="input num" type="date" value="${endParts.date}" required />
+            <input id="modal-sleep-end-time" class="input num" type="time" value="${endParts.time}" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Calidad del sueño</label>
+          <div class="chip-group" id="modal-sleep-quality">
+            <button type="button" class="chip selected" data-sleep-qual="tranquilo">Tranquilo</button>
+            <button type="button" class="chip" data-sleep-qual="inquieto">Inquieto</button>
+            <button type="button" class="chip" data-sleep-qual="interrumpido">Interrumpido</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="modal-note">Nota opcional</label>
+          <input id="modal-note" class="input" type="text" placeholder="Ej. Siesta de la tarde, durmió corrido" />
+        </div>
+        ${photoPickerHtml(false)}
+      `;
     } else if (kind === 'gas') {
       titleEl.textContent = 'Registrar chanchos o peos';
       bodyEl.innerHTML = `
@@ -1188,9 +1264,21 @@
       const log = state.data.logs.find((l) => l.id === options.logId);
       if (!log) return;
       const parts = toLocalDateTimeInputs(log.timestamp);
-      titleEl.textContent = 'Editar hora del registro';
+      const endParts = log.type === 'sleep' && log.sleepEndAt ? toLocalDateTimeInputs(log.sleepEndAt) : null;
+      titleEl.textContent = log.type === 'sleep' ? 'Editar horario de sueño' : 'Editar hora del registro';
       bodyEl.innerHTML = `
-        ${timeFieldHtml(parts.date, parts.time, 'Nueva fecha y hora')}
+        ${timeFieldHtml(parts.date, parts.time, log.type === 'sleep' ? 'Hora en que se durmió' : 'Nueva fecha y hora')}
+        ${
+          endParts
+            ? `<div class="field">
+                 <label>Hora en que despertó</label>
+                 <div class="field-row">
+                   <input id="modal-sleep-end-date" class="input num" type="date" value="${endParts.date}" required />
+                   <input id="modal-sleep-end-time" class="input num" type="time" value="${endParts.time}" required />
+                 </div>
+               </div>`
+            : ''
+        }
         <div class="field">
           <label for="modal-note">Nota</label>
           <input id="modal-note" class="input" type="text" value="${escapeHtml(log.note || '')}" />
@@ -1327,6 +1415,41 @@
         closeLogModal();
         await refreshFromCloud(true);
         showToast(photoFile ? 'Pañal y foto guardados' : 'Pañal registrado');
+      } else if (ctx.kind === 'sleep') {
+        const endDateStr = $('modal-sleep-end-date').value;
+        const endTimeStr = $('modal-sleep-end-time').value;
+        const startObj = combineDateTime(dateStr, timeStr);
+        const endObj = combineDateTime(endDateStr, endTimeStr);
+        const diffMin = Math.round((endObj.getTime() - startObj.getTime()) / 60000);
+        if (diffMin <= 0) {
+          showToast('La hora en que despertó debe ser posterior a la hora en que se durmió');
+          return;
+        }
+        const created = await insertLog(
+          {
+            type: 'sleep',
+            timestamp: startObj.toISOString(),
+            sleepEndAt: endObj.toISOString(),
+            sleepMinutes: diffMin,
+            sleepQuality: ctx.sleepQuality || 'tranquilo',
+            note,
+            caregiver: state.user.name,
+          },
+          state.user.id
+        );
+        if (photoFile) {
+          submitBtn.textContent = 'Subiendo foto...';
+          await uploadPhotoToDrive({
+            file: photoFile,
+            category: 'recuerdo',
+            caption: note || `Sueño · ${formatSleepDuration(diffMin)}`,
+            logId: created.id,
+            takenAt: startObj.toISOString(),
+          });
+        }
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast(`Sueño registrado (${formatSleepDuration(diffMin)})`);
       } else if (ctx.kind === 'gas') {
         const burp = ctx.gasMode === 'burp' || ctx.gasMode === 'both';
         const gas = ctx.gasMode === 'gas' || ctx.gasMode === 'both';
@@ -1372,7 +1495,18 @@
       } else if (ctx.kind === 'edit-log-time') {
         const log = state.data.logs.find((l) => l.id === ctx.logId);
         if (log) {
-          await updateLog(log.id, { timestamp, note });
+          const patch = { timestamp, note };
+          if (log.type === 'sleep' && $('modal-sleep-end-date')) {
+            const endObj = combineDateTime($('modal-sleep-end-date').value, $('modal-sleep-end-time').value);
+            const diffMin = Math.round((endObj.getTime() - new Date(timestamp).getTime()) / 60000);
+            if (diffMin <= 0) {
+              showToast('La hora en que despertó debe ser posterior a la hora en que se durmió');
+              return;
+            }
+            patch.sleepEndAt = endObj.toISOString();
+            patch.sleepMinutes = diffMin;
+          }
+          await updateLog(log.id, patch);
           if (log.type === 'routine') {
             const dk = getDateKey(timestamp);
             const r = ensureDayRoutine(state.data, dk);
@@ -1394,6 +1528,135 @@
     } finally {
       submitBtn.disabled = false;
       submitBtn.textContent = 'Guardar';
+    }
+  }
+
+  function updateSleepModalDuration() {
+    const banner = $('sleep-duration-banner');
+    if (!banner || !$('modal-date') || !$('modal-sleep-end-date')) return;
+    const startObj = combineDateTime($('modal-date').value, $('modal-time').value);
+    const endObj = combineDateTime($('modal-sleep-end-date').value, $('modal-sleep-end-time').value);
+    const mins = Math.round((endObj.getTime() - startObj.getTime()) / 60000);
+    if (mins > 0) {
+      banner.textContent = `Duración total: ${formatSleepDuration(mins)}`;
+    } else {
+      banner.textContent = 'Ajusta la hora: despertar debe ser posterior a dormir';
+    }
+  }
+
+  // ==========================================================================
+  // Tab: Dashboard (Diario / Semanal / Mensual con Gráficas)
+  // ==========================================================================
+  function shiftDashboardAnchor(direction) {
+    const d = new Date(state.dashAnchorDate.getTime());
+    if (state.dashPeriod === 'daily') {
+      d.setDate(d.getDate() + direction);
+    } else if (state.dashPeriod === 'weekly') {
+      d.setDate(d.getDate() + direction * 7);
+    } else {
+      d.setDate(1);
+      d.setMonth(d.getMonth() + direction);
+    }
+    state.dashAnchorDate = d;
+    renderAnalyticsDashboard();
+  }
+
+  function renderAnalyticsDashboard() {
+    if (!state.data) return;
+    const stats = buildAnalytics(state.data, state.dashPeriod, state.dashAnchorDate);
+
+    document.querySelectorAll('[data-dash-period]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.dashPeriod === state.dashPeriod);
+    });
+
+    $('dash-range-label').textContent = stats.rangeLabel;
+
+    // KPIs
+    $('dash-kpi-sleep').textContent = formatSleepDuration(stats.totals.sleepMin);
+    $('dash-kpi-sleep-sub').textContent =
+      stats.period === 'daily'
+        ? `${stats.totals.sleepBlocks} ${stats.totals.sleepBlocks === 1 ? 'bloque' : 'bloques'} hoy`
+        : `Prom ${formatSleepDuration(stats.totals.avgSleepMinPerDay)} / día`;
+
+    $('dash-kpi-diapers').textContent = `${stats.totals.pee} / ${stats.totals.poop}`;
+    $('dash-kpi-diapers-sub').textContent =
+      stats.period === 'daily'
+        ? `${stats.totals.pee} pipí · ${stats.totals.poop} caca`
+        : `Prom ${stats.totals.avgPeePerDay} pipí · ${stats.totals.avgPoopPerDay} caca / día`;
+
+    $('dash-kpi-feedings').textContent = String(stats.totals.feedings);
+    $('dash-kpi-feedings-sub').textContent =
+      stats.period === 'daily'
+        ? 'Tomas registradas hoy'
+        : `Prom ${stats.totals.avgFeedingsPerDay} tomas / día`;
+
+    $('dash-kpi-care').textContent = `${stats.totals.dosesTaken} / ${stats.totals.dosesTotal}`;
+    $('dash-kpi-care-sub').textContent = `Baño ${stats.totals.bathDays}/${stats.totalDays}d · Aseo ${stats.totals.hygieneDays}/${stats.totalDays}d`;
+
+    $('dash-sleep-chart-meta').textContent =
+      stats.period === 'daily'
+        ? 'Por franja horaria'
+        : stats.period === 'weekly'
+        ? 'Horas por día de la semana'
+        : 'Horas por día del mes';
+
+    $('dash-diaper-chart-meta').textContent =
+      stats.period === 'daily'
+        ? 'Por franja horaria'
+        : stats.period === 'weekly'
+        ? 'Pipí y caca por día'
+        : 'Pipí y caca por semana del mes';
+
+    drawSingleBarChart($('chart-sleep'), stats.sleepChart);
+    drawGroupedBarChart($('chart-diaper'), stats.diaperChart);
+
+    // Detalle inferior
+    const detailBody = $('dash-detail-body');
+    if (stats.period === 'daily') {
+      $('dash-detail-title').textContent = 'Bloques de sueño del día';
+      if (stats.periodSleepLogs.length === 0) {
+        detailBody.innerHTML = `<div class="empty-state"><strong>Sin registros de sueño este día</strong>Usa el botón Sueño en Inicio para registrar siestas o noche.</div>`;
+      } else {
+        detailBody.innerHTML = `<div class="timeline">${stats.periodSleepLogs.map(renderLogItemHtml).join('')}</div>`;
+      }
+    } else {
+      $('dash-detail-title').textContent =
+        stats.period === 'weekly' ? 'Resumen día por día (semana)' : 'Días con registros del mes';
+      if (stats.breakdownRows.length === 0) {
+        detailBody.innerHTML = `<div class="empty-state"><strong>Sin actividad registrada en este período</strong></div>`;
+      } else {
+        detailBody.innerHTML = `
+          <div class="summary-table-wrap">
+            <table class="summary-table">
+              <thead>
+                <tr>
+                  <th>Día</th>
+                  <th class="num">Sueño</th>
+                  <th class="num">Pipí</th>
+                  <th class="num">Caca</th>
+                  <th class="num">Tomas</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${stats.breakdownRows
+                  .map(
+                    (r) => `
+                  <tr>
+                    <td>${escapeHtml(
+                      r.date.toLocaleDateString('es-CL', { weekday: 'short', day: 'numeric', month: 'short' })
+                    )}</td>
+                    <td class="num">${formatSleepDuration(r.sleepMin)}</td>
+                    <td class="num">${r.pee}</td>
+                    <td class="num">${r.poop}</td>
+                    <td class="num">${r.feedings}</td>
+                  </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
     }
   }
 
@@ -1894,6 +2157,29 @@
       const next = getSavedTheme() === 'night' ? 'day' : 'night';
       saveTheme(next);
       applyTheme(next);
+      if (state.activeTab === 'analytics') renderAnalyticsDashboard();
+    });
+
+    // Controles del Dashboard
+    document.querySelectorAll('[data-dash-period]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.dashPeriod = btn.dataset.dashPeriod;
+        renderAnalyticsDashboard();
+      });
+    });
+
+    $('dash-prev-btn').addEventListener('click', () => shiftDashboardAnchor(-1));
+    $('dash-next-btn').addEventListener('click', () => shiftDashboardAnchor(1));
+    $('dash-today-btn').addEventListener('click', () => {
+      state.dashAnchorDate = new Date();
+      renderAnalyticsDashboard();
+    });
+
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      if (state.activeTab !== 'analytics') return;
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => renderAnalyticsDashboard(), 150);
     });
 
     document.querySelectorAll('[data-quick]').forEach((btn) => {
@@ -1967,6 +2253,33 @@
         return;
       }
 
+      const sleepPreset = e.target.closest('[data-sleep-mins]');
+      if (sleepPreset) {
+        const mins = Number(sleepPreset.dataset.sleepMins);
+        const endDate = new Date();
+        const startDate = new Date(endDate.getTime() - mins * 60000);
+        const sp = toLocalDateTimeInputs(startDate);
+        const ep = toLocalDateTimeInputs(endDate);
+        $('modal-date').value = sp.date;
+        $('modal-time').value = sp.time;
+        $('modal-sleep-end-date').value = ep.date;
+        $('modal-sleep-end-time').value = ep.time;
+        $('modal-sleep-presets')
+          .querySelectorAll('.chip')
+          .forEach((c) => c.classList.toggle('selected', c === sleepPreset));
+        updateSleepModalDuration();
+        return;
+      }
+
+      const sleepQual = e.target.closest('[data-sleep-qual]');
+      if (sleepQual) {
+        state.modalContext.sleepQuality = sleepQual.dataset.sleepQual;
+        $('modal-sleep-quality')
+          .querySelectorAll('.chip')
+          .forEach((c) => c.classList.toggle('selected', c === sleepQual));
+        return;
+      }
+
       const timeShortcut = e.target.closest('[data-time-offset]');
       if (timeShortcut) {
         const offsetMin = Number(timeShortcut.dataset.timeOffset);
@@ -1989,6 +2302,14 @@
     });
 
     $('log-modal-body').addEventListener('change', (e) => {
+      if (
+        e.target.id === 'modal-date' ||
+        e.target.id === 'modal-time' ||
+        e.target.id === 'modal-sleep-end-date' ||
+        e.target.id === 'modal-sleep-end-time'
+      ) {
+        updateSleepModalDuration();
+      }
       if (e.target.id === 'modal-photo-file' || e.target.id === 'modal-photo-camera') {
         const file = e.target.files?.[0] || null;
         state.modalContext.selectedPhotoFile = file;

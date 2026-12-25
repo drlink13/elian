@@ -27,6 +27,7 @@
     saveTheme,
     loginUser,
     getActiveUser,
+    getCurrentAccessToken,
     clearSession,
     fetchAllSharedData,
     insertLog,
@@ -187,11 +188,163 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=20261225-11');
       state.swRegistration = reg;
       return reg;
     } catch {
       return null;
+    }
+  }
+
+  async function syncAuthToServiceWorker() {
+    if (!('serviceWorker' in navigator) || !state.user) return;
+    try {
+      const token = await getCurrentAccessToken();
+      const reg = state.swRegistration || (await navigator.serviceWorker.ready);
+      const target = navigator.serviceWorker.controller || reg?.active;
+      if (target && token) {
+        target.postMessage({
+          type: 'SYNC_AUTH',
+          payload: { accessToken: token, caregiverName: state.user.name },
+        });
+      }
+    } catch {
+      // ignorar
+    }
+  }
+
+  async function clearAuthInServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    try {
+      const reg = state.swRegistration || (await navigator.serviceWorker.ready);
+      const target = navigator.serviceWorker.controller || reg?.active;
+      if (target) target.postMessage({ type: 'CLEAR_AUTH' });
+      // Cerrar notificaciones activas de la sesión cerrada
+      if (reg && typeof reg.getNotifications === 'function') {
+        const list = await reg.getNotifications();
+        list.forEach((n) => n.close());
+      }
+    } catch {
+      // ignorar
+    }
+  }
+
+  async function showSwNotification(title, options) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+    try {
+      const reg = state.swRegistration || (await navigator.serviceWorker?.ready);
+      if (reg && typeof reg.showNotification === 'function') {
+        try {
+          await reg.showNotification(title, options);
+          return true;
+        } catch {
+          // Algunos navegadores (ej. iOS) rechazan 'actions' o 'requireInteraction'
+          const fallbackOpts = {
+            body: options.body,
+            tag: options.tag,
+            data: options.data,
+          };
+          await reg.showNotification(title, fallbackOpts);
+          return true;
+        }
+      }
+    } catch {
+      // fallback abajo
+    }
+    try {
+      new Notification(title, { body: options.body, tag: options.tag });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function deliverDeviceNotification(title, body, tag = 'elian-alert') {
+    return await showSwNotification(title, { body, tag, renotify: true });
+  }
+
+  async function syncPersistentNotifications(alerts) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const reg = state.swRegistration || (await navigator.serviceWorker?.ready);
+    if (!reg || typeof reg.getNotifications !== 'function') return;
+
+    const persistAlerts = alerts.filter((a) => a.diffMin <= 15);
+    const activeTags = new Set(persistAlerts.map((a) => `elian_persist_${a.id}`));
+
+    let existing = [];
+    try {
+      existing = await reg.getNotifications();
+    } catch {
+      existing = [];
+    }
+
+    const existingByTag = new Map();
+    for (const n of existing) {
+      if (n.tag && n.tag.startsWith('elian_persist_')) {
+        if (!activeTags.has(n.tag)) {
+          // Ya fue marcada como lista (aquí o por otro cuidador) -> quitar del celular
+          n.close();
+        } else {
+          existingByTag.set(n.tag, n);
+        }
+      }
+    }
+
+    for (const a of persistAlerts) {
+      const tag = `elian_persist_${a.id}`;
+      const isOverdue = a.diffMin <= 0;
+      const stage = isOverdue ? 'overdue' : 'within15';
+      const stageKey = `${a.id}::persist_${stage}`;
+      const isNewStage = !wasNotifSent(stageKey);
+      const alreadyShown = existingByTag.has(tag);
+
+      // Mantener permanente: si no está en pantalla (ej. se borró sin marcar lista) o cambió a atrasada, volver a mostrar
+      if (!alreadyShown || isNewStage) {
+        if (isNewStage) markNotifSent(stageKey);
+        const title = isOverdue
+          ? `ATRASADA — ${BABY_PROFILE.name}`
+          : `Faltan ${Math.max(1, a.diffMin)} min — ${BABY_PROFILE.name}`;
+        await showSwNotification(title, {
+          body: `${a.title}\n${a.subtitle}`,
+          tag,
+          requireInteraction: true,
+          renotify: isNewStage,
+          silent: !isNewStage,
+          data: {
+            alertId: a.id,
+            actionType: a.actionType,
+            scheduleId: a.scheduleId || '',
+            doseId: a.doseId || '',
+            reminderId: a.reminderId || '',
+            title: a.title,
+          },
+          actions: [
+            {
+              action: 'mark-done',
+              title: a.actionLabel || 'Marcar como listo',
+            },
+          ],
+        });
+      }
+    }
+  }
+
+  async function completeAlertByPayload(payload) {
+    if (!payload || !state.data) return;
+    if (payload.actionType === 'take-dose' && payload.scheduleId && payload.doseId) {
+      await markDoseStatus(payload.scheduleId, payload.doseId, 'taken');
+    } else if (payload.actionType === 'complete-reminder' && payload.reminderId) {
+      const rem = (state.data.settings.fixedReminders || []).find((r) => r.id === payload.reminderId);
+      if (rem) {
+        rem.lastCompletedDate = getDateKey(new Date());
+        try {
+          await updateSettings(state.data.settings);
+          renderAll();
+          showToast(`"${rem.title}" marcado como listo`);
+        } catch (err) {
+          showToast(err.message);
+        }
+      }
     }
   }
 
@@ -202,25 +355,6 @@
 
   function isStandalonePwa() {
     return Boolean(window.navigator.standalone) || window.matchMedia('(display-mode: standalone)').matches;
-  }
-
-  async function deliverDeviceNotification(title, body, tag = 'elian-alert') {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return false;
-    try {
-      const reg = state.swRegistration || (await navigator.serviceWorker?.ready);
-      if (reg && typeof reg.showNotification === 'function') {
-        await reg.showNotification(title, { body, tag, renotify: true });
-        return true;
-      }
-    } catch {
-      // fallback a constructor estándar en escritorio
-    }
-    try {
-      new Notification(title, { body, tag });
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   function renderNotificationStatus() {
@@ -391,10 +525,27 @@
 
     initScheduleFormDefaults();
     await refreshFromCloud(false);
+    await syncAuthToServiceWorker();
     checkLegacyMigrationBanner();
     syncSettingsForms();
     renderNotificationStatus();
     switchTab('dashboard');
+
+    // Procesar si la app se abrió desde una notificación
+    const urlParams = new URLSearchParams(window.location.search);
+    const completeActionType = urlParams.get('actionType');
+    if (completeActionType) {
+      await completeAlertByPayload({
+        actionType: completeActionType,
+        scheduleId: urlParams.get('scheduleId'),
+        doseId: urlParams.get('doseId'),
+        reminderId: urlParams.get('reminderId'),
+      });
+      window.history.replaceState({}, '', window.location.pathname);
+    } else if (urlParams.get('openAlerts') === '1') {
+      showLoginAlerts = true;
+      window.history.replaceState({}, '', window.location.pathname);
+    }
 
     if (state.unsubscribeRealtime) {
       state.unsubscribeRealtime();
@@ -425,6 +576,7 @@
       state.unsubscribeRealtime();
       state.unsubscribeRealtime = null;
     }
+    await clearAuthInServiceWorker();
     await clearSession();
     state.user = null;
     state.data = null;
@@ -519,11 +671,15 @@
     }
 
     if ('Notification' in window && Notification.permission === 'granted') {
+      // 1. Notificaciones permanentes para eventos a <= 15 min y atrasados (hasta marcar listo)
+      syncPersistentNotifications(alerts);
+
+      // 2. Avisos anticipados previos (> 15 min, ej. 1 día antes, 2 h antes, 1 h antes, 30 min antes)
       for (const a of alerts) {
         const offsets = normalizeOffsets(a.notifyOffsets, [30, 0]);
         for (const off of offsets) {
-          const inWindow =
-            off === 0 ? a.diffMin <= 0 && a.diffMin >= -10 : a.diffMin <= off && a.diffMin >= off - 6;
+          if (off <= 15) continue; // Los <= 15 min y atrasados los gestiona syncPersistentNotifications
+          const inWindow = a.diffMin <= off && a.diffMin >= off - 6;
           if (!inWindow) continue;
           const notifKey = `${a.id}::off_${off}`;
           if (!wasNotifSent(notifKey)) {
@@ -3130,7 +3286,13 @@
       const perm = await Notification.requestPermission();
       renderNotificationStatus();
       if (perm === 'granted') {
-        await deliverDeviceNotification('Elian', 'Las notificaciones quedaron activadas en este celular.', 'elian-welcome');
+        await syncAuthToServiceWorker();
+        await deliverDeviceNotification(
+          'Elian',
+          'Notificaciones activadas: avisos permanentes desde 15 min antes y atrasados hasta marcar listo.',
+          'elian-welcome'
+        );
+        renderLiveAlerts();
         showToast('Notificaciones activadas');
       } else {
         showToast('Permiso de notificaciones denegado');
@@ -3168,6 +3330,17 @@
     registerServiceWorker();
     initAuthEvents();
     initAppEvents();
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', async (event) => {
+        const msg = event.data || {};
+        if (msg.type === 'COMPLETE_ALERT_FROM_NOTIF') {
+          await completeAlertByPayload(msg.data);
+        } else if (msg.type === 'FOCUS_ALERT_FROM_NOTIF') {
+          if (state.user) openLoginAlertsModal();
+        }
+      });
+    }
 
     try {
       const existing = await getActiveUser();

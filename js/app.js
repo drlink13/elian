@@ -1,5 +1,5 @@
 // ==========================================================================
-// app.js — Controlador principal de la bitácora compartida de Elian
+// app.js — Controlador principal de la bitácora compartida de Elian (Supabase)
 // ==========================================================================
 (function (global) {
   'use strict';
@@ -19,17 +19,23 @@
 
   const {
     BABY_PROFILE,
-    ensureInitialAdmin,
-    getUsers,
-    saveUsers,
-    loadSharedData,
-    saveSharedData,
     ensureDayRoutine,
     getSavedTheme,
     saveTheme,
     loginUser,
-    clearSession,
     getActiveUser,
+    clearSession,
+    fetchAllSharedData,
+    insertLog,
+    updateLog,
+    deleteLog,
+    upsertDailyRoutine,
+    createScheduleWithDoses,
+    updateDose,
+    deleteSchedule,
+    updateSettings,
+    subscribeSharedChanges,
+    listCaregivers,
     createUserByAdmin,
     changeUserPasswordByAdmin,
     toggleUserActiveByAdmin,
@@ -39,11 +45,13 @@
   const state = {
     user: null,
     data: null,
+    caregivers: [],
     activeTab: 'dashboard',
     historyDate: getDateKey(new Date()),
     historyFilter: 'all',
     modalContext: null,
     clockTimer: null,
+    unsubscribeRealtime: null,
     notifiedAlertIds: new Set(),
   };
 
@@ -88,10 +96,9 @@
     }, 2800);
   }
 
-  function persist() {
-    if (state.data) {
-      saveSharedData(state.data);
-    }
+  function setSyncStatus(text) {
+    const el = $('sync-status');
+    if (el) el.textContent = text;
   }
 
   function applyTheme(theme) {
@@ -101,8 +108,28 @@
     if (btn) btn.textContent = isNight ? 'Día' : 'Noche';
   }
 
+  async function refreshFromCloud(silent = false) {
+    if (!state.user) return;
+    if (!silent) setSyncStatus('Sincronizando...');
+    try {
+      const [sharedData, caregivers] = await Promise.all([
+        fetchAllSharedData(),
+        state.user.role === 'admin' ? listCaregivers() : Promise.resolve(state.caregivers),
+      ]);
+      state.data = sharedData;
+      if (state.user.role === 'admin') {
+        state.caregivers = caregivers;
+      }
+      setSyncStatus('Sincronizado');
+      renderAll();
+    } catch (err) {
+      setSyncStatus('Sin conexión');
+      if (!silent) showToast(err.message || 'Error al sincronizar');
+    }
+  }
+
   // ==========================================================================
-  // Autenticación (Solo usuarios autorizados)
+  // Autenticación
   // ==========================================================================
   function initAuthEvents() {
     const loginForm = $('login-form');
@@ -121,36 +148,49 @@
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       clearError();
+      const submitBtn = loginForm.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Ingresando...';
       try {
         const username = $('login-username').value;
         const password = $('login-password').value;
         const user = await loginUser(username, password);
-        enterApp(user, true);
+        await enterApp(user, true);
       } catch (err) {
         showError(err.message);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Ingresar';
       }
     });
   }
 
-  function enterApp(user, showLoginAlerts = false) {
+  async function enterApp(user, showLoginAlerts = false) {
     state.user = user;
-    state.data = loadSharedData();
     state.historyDate = getDateKey(new Date());
     state.notifiedAlertIds.clear();
 
     applyTheme(getSavedTheme());
 
-    $('auth-screen').classList.add('hidden');
-    $('app-screen').classList.remove('hidden');
-
     const isAdmin = user.role === 'admin';
     $('admin-users-card').classList.toggle('hidden', !isAdmin);
     $('nav-tab-settings').textContent = isAdmin ? 'Gestión' : 'Ajustes';
 
+    $('auth-screen').classList.add('hidden');
+    $('app-screen').classList.remove('hidden');
+
     initScheduleFormDefaults();
+    await refreshFromCloud(false);
     syncSettingsForms();
     switchTab('dashboard');
-    renderAll();
+
+    if (state.unsubscribeRealtime) {
+      state.unsubscribeRealtime();
+      state.unsubscribeRealtime = null;
+    }
+    state.unsubscribeRealtime = subscribeSharedChanges(() => {
+      refreshFromCloud(true);
+    });
 
     if (state.clockTimer) clearInterval(state.clockTimer);
     state.clockTimer = setInterval(() => {
@@ -164,14 +204,19 @@
     }
   }
 
-  function logout() {
+  async function logout() {
     if (state.clockTimer) {
       clearInterval(state.clockTimer);
       state.clockTimer = null;
     }
-    clearSession();
+    if (state.unsubscribeRealtime) {
+      state.unsubscribeRealtime();
+      state.unsubscribeRealtime = null;
+    }
+    await clearSession();
     state.user = null;
     state.data = null;
+    state.caregivers = [];
     $('app-screen').classList.add('hidden');
     $('auth-screen').classList.remove('hidden');
     $('login-password').value = '';
@@ -207,6 +252,7 @@
   }
 
   function renderAll() {
+    if (!state.data) return;
     renderHeader();
     renderLiveAlerts();
     renderDashboard();
@@ -258,7 +304,7 @@
               body: `${a.title}\n${a.subtitle}`,
             });
           } catch {
-            // Ignorar si no es soportado en el entorno actual
+            // Ignorar si no es soportado
           }
         }
       }
@@ -364,7 +410,7 @@
     $('login-alerts-backdrop').classList.add('hidden');
   }
 
-  function handleAlertAction(btn) {
+  async function handleAlertAction(btn) {
     const action = btn.dataset.alertAction;
     const fromModal = btn.dataset.fromModal === 'true';
 
@@ -373,16 +419,20 @@
       const pref = state.data.settings.feedReminderLabel?.includes('fórmula') ? 'formula' : 'pecho';
       openLogModal('feeding', { defaultSubType: pref });
     } else if (action === 'take-dose') {
-      markDoseStatus(btn.dataset.scheduleId, btn.dataset.doseId, 'taken');
+      await markDoseStatus(btn.dataset.scheduleId, btn.dataset.doseId, 'taken');
       if (fromModal) openLoginAlertsModal();
     } else if (action === 'complete-reminder') {
       const rem = (state.data.settings.fixedReminders || []).find((r) => r.id === btn.dataset.reminderId);
       if (rem) {
         rem.lastCompletedDate = getDateKey(new Date());
-        persist();
-        renderAll();
-        showToast(`Recordatorio "${rem.title}" completado`);
-        if (fromModal) openLoginAlertsModal();
+        try {
+          await updateSettings(state.data.settings);
+          renderAll();
+          showToast(`Recordatorio "${rem.title}" completado`);
+          if (fromModal) openLoginAlertsModal();
+        } catch (err) {
+          showToast(err.message);
+        }
       }
     }
   }
@@ -508,47 +558,59 @@
     `;
   }
 
-  function markRoutine(type, timestampISO, note = '') {
+  async function markRoutine(type, timestampISO, note = '') {
     const dateKey = getDateKey(timestampISO);
     const routine = ensureDayRoutine(state.data, dateKey);
     routine[type].done = true;
     routine[type].timestamp = timestampISO;
     routine[type].note = note;
 
-    const existing = state.data.logs.find(
-      (l) => l.type === 'routine' && l.routineType === type && getDateKey(l.timestamp) === dateKey
-    );
-    if (existing) {
-      existing.timestamp = timestampISO;
-      existing.note = note;
-      existing.caregiver = state.user.name;
-    } else {
-      state.data.logs.push({
-        id: uid('log'),
-        type: 'routine',
-        routineType: type,
-        timestamp: timestampISO,
-        note,
-        caregiver: state.user.name,
-      });
+    try {
+      await upsertDailyRoutine(dateKey, routine);
+      const existing = state.data.logs.find(
+        (l) => l.type === 'routine' && l.routineType === type && getDateKey(l.timestamp) === dateKey
+      );
+      if (existing) {
+        await updateLog(existing.id, { timestamp: timestampISO, note, caregiver: state.user.name });
+      } else {
+        await insertLog(
+          {
+            type: 'routine',
+            routineType: type,
+            timestamp: timestampISO,
+            note,
+            caregiver: state.user.name,
+          },
+          state.user.id
+        );
+      }
+      await refreshFromCloud(true);
+      showToast(type === 'bath' ? 'Baño diario registrado' : 'Aseo diario registrado');
+    } catch (err) {
+      showToast(err.message);
     }
-    persist();
-    renderAll();
-    showToast(type === 'bath' ? 'Baño diario registrado' : 'Aseo diario registrado');
   }
 
-  function undoRoutine(type) {
+  async function undoRoutine(type) {
     const todayKey = getDateKey(new Date());
     const routine = ensureDayRoutine(state.data, todayKey);
     routine[type].done = false;
     routine[type].timestamp = null;
     routine[type].note = '';
-    state.data.logs = state.data.logs.filter(
-      (l) => !(l.type === 'routine' && l.routineType === type && getDateKey(l.timestamp) === todayKey)
-    );
-    persist();
-    renderAll();
-    showToast(type === 'bath' ? 'Baño diario desmarcado' : 'Aseo diario desmarcado');
+
+    try {
+      await upsertDailyRoutine(todayKey, routine);
+      const toRemove = state.data.logs.filter(
+        (l) => l.type === 'routine' && l.routineType === type && getDateKey(l.timestamp) === todayKey
+      );
+      for (const l of toRemove) {
+        await deleteLog(l.id);
+      }
+      await refreshFromCloud(true);
+      showToast(type === 'bath' ? 'Baño diario desmarcado' : 'Aseo diario desmarcado');
+    } catch (err) {
+      showToast(err.message);
+    }
   }
 
   function getDosesForDate(dateKey) {
@@ -672,18 +734,25 @@
     `;
   }
 
-  function cycleFeedingGas(logId, field) {
+  async function cycleFeedingGas(logId, field) {
     const log = state.data.logs.find((l) => l.id === logId);
     if (!log) return;
     const order = ['pending', 'yes', 'no'];
     const current = log[field] || 'pending';
-    log[field] = order[(order.indexOf(current) + 1) % order.length];
-    persist();
+    const nextVal = order[(order.indexOf(current) + 1) % order.length];
+    log[field] = nextVal;
     renderDashboard();
     if (state.activeTab === 'history') renderHistory();
-    const label = field === 'burp' ? 'Chanchos' : 'Peos';
-    const text = log[field] === 'yes' ? 'Sí' : log[field] === 'no' ? 'No' : 'Pendiente';
-    showToast(`${label}: ${text}`);
+
+    try {
+      await updateLog(logId, { [field]: nextVal });
+      const label = field === 'burp' ? 'Chanchos' : 'Peos';
+      const text = nextVal === 'yes' ? 'Sí' : nextVal === 'no' ? 'No' : 'Pendiente';
+      showToast(`${label}: ${text}`);
+    } catch (err) {
+      showToast(err.message);
+      await refreshFromCloud(true);
+    }
   }
 
   // ==========================================================================
@@ -861,7 +930,7 @@
         ${timeFieldHtml(parts.date, parts.time, 'Hora en que la tomó')}
       `;
     } else if (kind === 'change-user-password') {
-      const targetUser = getUsers().find((u) => u.id === options.userId);
+      const targetUser = state.caregivers.find((u) => u.id === options.userId);
       if (!targetUser) return;
       titleEl.textContent = `Cambiar contraseña — ${targetUser.name}`;
       bodyEl.innerHTML = `
@@ -870,7 +939,7 @@
         </p>
         <div class="field">
           <label for="modal-new-password">Nueva contraseña</label>
-          <input id="modal-new-password" class="input" type="password" minlength="4" placeholder="Mínimo 4 caracteres" required />
+          <input id="modal-new-password" class="input" type="password" minlength="6" placeholder="Mínimo 6 caracteres" required />
         </div>
       `;
     }
@@ -888,93 +957,106 @@
     const ctx = state.modalContext;
     if (!ctx) return;
 
-    if (ctx.kind === 'change-user-password') {
-      try {
+    const submitBtn = $('log-modal-form').querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Guardando...';
+
+    try {
+      if (ctx.kind === 'change-user-password') {
         const newPass = $('modal-new-password').value;
-        await changeUserPasswordByAdmin(state.user, ctx.userId, newPass);
+        await changeUserPasswordByAdmin(ctx.userId, newPass);
         closeLogModal();
         showToast('Contraseña actualizada');
-      } catch (err) {
-        showToast(err.message);
+        return;
       }
-      return;
-    }
 
-    const dateStr = $('modal-date').value;
-    const timeStr = $('modal-time').value;
-    const timestamp = combineDateTime(dateStr, timeStr).toISOString();
-    const note = $('modal-note') ? $('modal-note').value.trim() : '';
+      const dateStr = $('modal-date').value;
+      const timeStr = $('modal-time').value;
+      const timestamp = combineDateTime(dateStr, timeStr).toISOString();
+      const note = $('modal-note') ? $('modal-note').value.trim() : '';
 
-    if (ctx.kind === 'feeding') {
-      const amount = $('modal-amount').value.trim();
-      state.data.logs.push({
-        id: uid('log'),
-        type: 'feeding',
-        subType: ctx.subType,
-        amount,
-        burp: ctx.burp,
-        gas: ctx.gas,
-        timestamp,
-        note,
-        caregiver: state.user.name,
-      });
-      persist();
-      showToast('Alimentación registrada');
-    } else if (ctx.kind === 'diaper') {
-      const pee = ctx.diaperMode === 'pee' || ctx.diaperMode === 'both';
-      const poop = ctx.diaperMode === 'poop' || ctx.diaperMode === 'both';
-      state.data.logs.push({
-        id: uid('log'),
-        type: 'diaper',
-        pee,
-        poop,
-        poopDetail: poop ? ctx.poopDetail : '',
-        timestamp,
-        note,
-        caregiver: state.user.name,
-      });
-      persist();
-      showToast('Pañal registrado');
-    } else if (ctx.kind === 'gas') {
-      const burp = ctx.gasMode === 'burp' || ctx.gasMode === 'both';
-      const gas = ctx.gasMode === 'gas' || ctx.gasMode === 'both';
-      state.data.logs.push({
-        id: uid('log'),
-        type: 'gas',
-        burp,
-        gas,
-        timestamp,
-        note,
-        caregiver: state.user.name,
-      });
-      persist();
-      showToast('Chanchos / peos registrados');
-    } else if (ctx.kind === 'routine') {
-      markRoutine(ctx.routineType, timestamp, note);
-      closeLogModal();
-      return;
-    } else if (ctx.kind === 'edit-log-time') {
-      const log = state.data.logs.find((l) => l.id === ctx.logId);
-      if (log) {
-        log.timestamp = timestamp;
-        log.note = note;
-        if (log.type === 'routine') {
-          const r = ensureDayRoutine(state.data, getDateKey(timestamp));
-          r[log.routineType].done = true;
-          r[log.routineType].timestamp = timestamp;
-          r[log.routineType].note = note;
+      if (ctx.kind === 'feeding') {
+        const amount = $('modal-amount').value.trim();
+        await insertLog(
+          {
+            type: 'feeding',
+            subType: ctx.subType,
+            amount,
+            burp: ctx.burp,
+            gas: ctx.gas,
+            timestamp,
+            note,
+            caregiver: state.user.name,
+          },
+          state.user.id
+        );
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast('Alimentación registrada');
+      } else if (ctx.kind === 'diaper') {
+        const pee = ctx.diaperMode === 'pee' || ctx.diaperMode === 'both';
+        const poop = ctx.diaperMode === 'poop' || ctx.diaperMode === 'both';
+        await insertLog(
+          {
+            type: 'diaper',
+            pee,
+            poop,
+            poopDetail: poop ? ctx.poopDetail : '',
+            timestamp,
+            note,
+            caregiver: state.user.name,
+          },
+          state.user.id
+        );
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast('Pañal registrado');
+      } else if (ctx.kind === 'gas') {
+        const burp = ctx.gasMode === 'burp' || ctx.gasMode === 'both';
+        const gas = ctx.gasMode === 'gas' || ctx.gasMode === 'both';
+        await insertLog(
+          {
+            type: 'gas',
+            burp,
+            gas,
+            timestamp,
+            note,
+            caregiver: state.user.name,
+          },
+          state.user.id
+        );
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast('Chanchos / peos registrados');
+      } else if (ctx.kind === 'routine') {
+        closeLogModal();
+        await markRoutine(ctx.routineType, timestamp, note);
+      } else if (ctx.kind === 'edit-log-time') {
+        const log = state.data.logs.find((l) => l.id === ctx.logId);
+        if (log) {
+          await updateLog(log.id, { timestamp, note });
+          if (log.type === 'routine') {
+            const dk = getDateKey(timestamp);
+            const r = ensureDayRoutine(state.data, dk);
+            r[log.routineType].done = true;
+            r[log.routineType].timestamp = timestamp;
+            r[log.routineType].note = note;
+            await upsertDailyRoutine(dk, r);
+          }
+          closeLogModal();
+          await refreshFromCloud(true);
+          showToast('Hora actualizada');
         }
-        persist();
-        showToast('Hora actualizada');
+      } else if (ctx.kind === 'edit-dose-time') {
+        closeLogModal();
+        await markDoseStatus(ctx.scheduleId, ctx.doseId, 'taken', timestamp);
       }
-    } else if (ctx.kind === 'edit-dose-time') {
-      markDoseStatus(ctx.scheduleId, ctx.doseId, 'taken', timestamp);
-      closeLogModal();
-      return;
+    } catch (err) {
+      showToast(err.message || 'No se pudo guardar');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Guardar';
     }
-
-    closeLogModal();
-    renderAll();
   }
 
   // ==========================================================================
@@ -1137,29 +1219,24 @@
       .join('');
   }
 
-  function markDoseStatus(scheduleId, doseId, status, customISO = null) {
+  async function markDoseStatus(scheduleId, doseId, status, customISO = null) {
     const sched = state.data.schedules.find((s) => s.id === scheduleId);
     if (!sched) return;
     const dose = sched.doses.find((d) => d.id === doseId);
     if (!dose) return;
 
-    dose.status = status;
-    if (status === 'taken') {
-      dose.actualISO = customISO || new Date().toISOString();
-      dose.caregiver = state.user.name;
-      showToast(`${sched.name} (#${dose.index}) marcada como tomada`);
-    } else if (status === 'missed') {
-      dose.actualISO = new Date().toISOString();
-      dose.caregiver = state.user.name;
-      showToast(`${sched.name} (#${dose.index}) marcada como no tomada`);
-    } else {
-      dose.actualISO = null;
-      dose.caregiver = null;
-      showToast(`Dosis #${dose.index} vuelta a pendiente`);
-    }
+    const actualISO = status === 'pending' ? null : customISO || new Date().toISOString();
+    const caregiver = status === 'pending' ? null : state.user.name;
 
-    persist();
-    renderAll();
+    try {
+      await updateDose(doseId, { status, actualISO, caregiver });
+      await refreshFromCloud(true);
+      if (status === 'taken') showToast(`${sched.name} (#${dose.index}) marcada como tomada`);
+      else if (status === 'missed') showToast(`${sched.name} (#${dose.index}) marcada como no tomada`);
+      else showToast(`Dosis #${dose.index} vuelta a pendiente`);
+    } catch (err) {
+      showToast(err.message);
+    }
   }
 
   // ==========================================================================
@@ -1226,8 +1303,13 @@
 
   function renderAdminUsers() {
     if (state.user?.role !== 'admin') return;
-    const users = getUsers();
+    const users = state.caregivers || [];
     const container = $('admin-users-list');
+
+    if (users.length === 0) {
+      container.innerHTML = `<div style="font-size:0.83rem; color:var(--text-muted);">Cargando usuarios...</div>`;
+      return;
+    }
 
     container.innerHTML = users
       .map((u) => {
@@ -1292,7 +1374,7 @@
 
     $('btn-goto-schedules').addEventListener('click', () => switchTab('schedules'));
     $('btn-goto-history').addEventListener('click', () => switchTab('history'));
-    $('btn-logout').addEventListener('click', logout);
+    $('btn-logout').addEventListener('click', () => logout());
     $('btn-open-alerts').addEventListener('click', openLoginAlertsModal);
 
     $('btn-toggle-theme').addEventListener('click', () => {
@@ -1389,23 +1471,23 @@
     });
 
     // Delegación global de clics
-    document.addEventListener('click', (e) => {
+    document.addEventListener('click', async (e) => {
       const alertBtn = e.target.closest('[data-alert-action]');
       if (alertBtn) {
-        handleAlertAction(alertBtn);
+        await handleAlertAction(alertBtn);
         return;
       }
 
       const quickRoutineModal = e.target.closest('[data-quick-routine-modal]');
       if (quickRoutineModal) {
-        markRoutine(quickRoutineModal.dataset.quickRoutineModal, new Date().toISOString());
+        await markRoutine(quickRoutineModal.dataset.quickRoutineModal, new Date().toISOString());
         openLoginAlertsModal();
         return;
       }
 
       const routineNow = e.target.closest('[data-routine-now]');
       if (routineNow) {
-        markRoutine(routineNow.dataset.routineNow, new Date().toISOString());
+        await markRoutine(routineNow.dataset.routineNow, new Date().toISOString());
         return;
       }
 
@@ -1417,7 +1499,7 @@
 
       const routineUndo = e.target.closest('[data-routine-undo]');
       if (routineUndo) {
-        undoRoutine(routineUndo.dataset.routineUndo);
+        await undoRoutine(routineUndo.dataset.routineUndo);
         return;
       }
 
@@ -1427,14 +1509,19 @@
         const routine = ensureDayRoutine(state.data, todayKey);
         const key = hygieneChip.dataset.hygieneItem;
         routine.hygiene.items[key] = !routine.hygiene.items[key];
-        persist();
         renderRoutineCards(todayKey);
+        try {
+          await upsertDailyRoutine(todayKey, routine);
+        } catch (err) {
+          showToast(err.message);
+          await refreshFromCloud(true);
+        }
         return;
       }
 
       const gasToggle = e.target.closest('[data-cycle-gas]');
       if (gasToggle) {
-        cycleFeedingGas(gasToggle.dataset.logId, gasToggle.dataset.cycleGas);
+        await cycleFeedingGas(gasToggle.dataset.logId, gasToggle.dataset.cycleGas);
         return;
       }
 
@@ -1449,23 +1536,28 @@
         const id = delLogBtn.dataset.deleteLog;
         const targetLog = state.data.logs.find((l) => l.id === id);
         if (targetLog && confirm('¿Eliminar este registro?')) {
-          state.data.logs = state.data.logs.filter((l) => l.id !== id);
-          if (targetLog.type === 'routine') {
-            const r = ensureDayRoutine(state.data, getDateKey(targetLog.timestamp));
-            r[targetLog.routineType].done = false;
-            r[targetLog.routineType].timestamp = null;
-            r[targetLog.routineType].note = '';
+          try {
+            await deleteLog(id);
+            if (targetLog.type === 'routine') {
+              const dk = getDateKey(targetLog.timestamp);
+              const r = ensureDayRoutine(state.data, dk);
+              r[targetLog.routineType].done = false;
+              r[targetLog.routineType].timestamp = null;
+              r[targetLog.routineType].note = '';
+              await upsertDailyRoutine(dk, r);
+            }
+            await refreshFromCloud(true);
+            showToast('Registro eliminado');
+          } catch (err) {
+            showToast(err.message);
           }
-          persist();
-          renderAll();
-          showToast('Registro eliminado');
         }
         return;
       }
 
       const doseStatusBtn = e.target.closest('[data-dose-status]');
       if (doseStatusBtn) {
-        markDoseStatus(
+        await markDoseStatus(
           doseStatusBtn.dataset.schedId,
           doseStatusBtn.dataset.doseId,
           doseStatusBtn.dataset.doseStatus
@@ -1485,10 +1577,13 @@
       const delSchedBtn = e.target.closest('[data-delete-schedule]');
       if (delSchedBtn) {
         if (confirm('¿Eliminar esta indicación y sus tomas calculadas?')) {
-          state.data.schedules = state.data.schedules.filter((s) => s.id !== delSchedBtn.dataset.deleteSchedule);
-          persist();
-          renderAll();
-          showToast('Indicación eliminada');
+          try {
+            await deleteSchedule(delSchedBtn.dataset.deleteSchedule);
+            await refreshFromCloud(true);
+            showToast('Indicación eliminada');
+          } catch (err) {
+            showToast(err.message);
+          }
         }
         return;
       }
@@ -1498,9 +1593,14 @@
         state.data.settings.fixedReminders = state.data.settings.fixedReminders.filter(
           (r) => r.id !== delRemBtn.dataset.deleteReminder
         );
-        persist();
-        renderAll();
-        showToast('Recordatorio eliminado');
+        try {
+          await updateSettings(state.data.settings);
+          renderAll();
+          showToast('Recordatorio eliminado');
+        } catch (err) {
+          showToast(err.message);
+          await refreshFromCloud(true);
+        }
         return;
       }
 
@@ -1514,8 +1614,8 @@
       const adminToggleBtn = e.target.closest('[data-admin-toggle]');
       if (adminToggleBtn) {
         try {
-          const updated = toggleUserActiveByAdmin(state.user, adminToggleBtn.dataset.adminToggle);
-          renderAdminUsers();
+          const updated = await toggleUserActiveByAdmin(adminToggleBtn.dataset.adminToggle);
+          await refreshFromCloud(true);
           showToast(updated.active ? 'Usuario activado' : 'Usuario desactivado');
         } catch (err) {
           showToast(err.message);
@@ -1527,8 +1627,8 @@
       if (adminDelBtn) {
         if (confirm('¿Eliminar este usuario permanentemente?')) {
           try {
-            deleteUserByAdmin(state.user, adminDelBtn.dataset.adminDelete);
-            renderAdminUsers();
+            await deleteUserByAdmin(adminDelBtn.dataset.adminDelete);
+            await refreshFromCloud(true);
             showToast('Usuario eliminado');
           } catch (err) {
             showToast(err.message);
@@ -1537,11 +1637,14 @@
       }
     });
 
-    // Formulario de creación de usuarios (Solo Admin)
+    // Crear usuario (Solo Admin)
     $('admin-create-user-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const btn = $('admin-create-user-form').querySelector('button[type="submit"]');
+      btn.disabled = true;
+      btn.textContent = 'Creando...';
       try {
-        const created = await createUserByAdmin(state.user, {
+        const created = await createUserByAdmin({
           name: $('new-user-name').value,
           username: $('new-user-username').value,
           password: $('new-user-password').value,
@@ -1551,14 +1654,17 @@
         $('new-user-username').value = '';
         $('new-user-password').value = '';
         $('new-user-role').value = 'caregiver';
-        renderAdminUsers();
+        await refreshFromCloud(true);
         showToast(`Usuario "${created.username}" creado`);
       } catch (err) {
         showToast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Crear usuario';
       }
     });
 
-    // Formulario de Indicaciones Médicas
+    // Indicaciones médicas
     $('interval-presets').addEventListener('click', (e) => {
       const chip = e.target.closest('[data-hours]');
       if (!chip) return;
@@ -1576,8 +1682,9 @@
       }
     );
 
-    $('schedule-form').addEventListener('submit', (e) => {
+    $('schedule-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const btn = $('schedule-form').querySelector('button[type="submit"]');
       const name = $('sched-name').value.trim();
       const category = $('sched-category').value;
       const dosage = $('sched-dosage').value.trim();
@@ -1596,26 +1703,34 @@
         return;
       }
 
-      state.data.schedules.unshift({
-        id: uid('sched'),
-        name,
-        category,
-        dosage,
-        intervalHours,
-        startISO,
-        durationMode,
-        durationValue,
-        notes,
-        createdBy: state.user.name,
-        doses,
-      });
-
-      persist();
-      $('sched-name').value = '';
-      $('sched-dosage').value = '';
-      $('sched-notes').value = '';
-      renderAll();
-      showToast(`Indicación guardada (${doses.length} tomas calculadas)`);
+      btn.disabled = true;
+      btn.textContent = 'Guardando...';
+      try {
+        await createScheduleWithDoses(
+          {
+            name,
+            category,
+            dosage,
+            intervalHours,
+            startISO,
+            durationMode,
+            durationValue,
+            notes,
+            createdBy: state.user.name,
+          },
+          doses
+        );
+        $('sched-name').value = '';
+        $('sched-dosage').value = '';
+        $('sched-notes').value = '';
+        await refreshFromCloud(true);
+        showToast(`Indicación guardada (${doses.length} tomas calculadas)`);
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Guardar indicación';
+      }
     });
 
     // Historial
@@ -1659,18 +1774,22 @@
     });
 
     // Recordatorios
-    $('feeding-reminder-form').addEventListener('submit', (e) => {
+    $('feeding-reminder-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       state.data.settings.feedReminderEnabled = $('set-feed-enabled').checked;
       state.data.settings.feedReminderLabel = $('set-feed-label').value;
       state.data.settings.feedReminderHours = Number($('set-feed-hours').value) || 3;
       state.data.settings.alertWindowMinutes = Number($('set-alert-window').value) || 60;
-      persist();
-      renderLiveAlerts();
-      showToast('Configuración de alertas guardada');
+      try {
+        await updateSettings(state.data.settings);
+        renderLiveAlerts();
+        showToast('Configuración de alertas guardada');
+      } catch (err) {
+        showToast(err.message);
+      }
     });
 
-    $('fixed-reminder-form').addEventListener('submit', (e) => {
+    $('fixed-reminder-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const title = $('rem-title').value.trim();
       const time = $('rem-time').value;
@@ -1681,11 +1800,16 @@
         time,
         lastCompletedDate: null,
       });
-      persist();
-      $('rem-title').value = '';
-      $('rem-time').value = '';
-      renderAll();
-      showToast('Recordatorio diario agregado');
+      try {
+        await updateSettings(state.data.settings);
+        $('rem-title').value = '';
+        $('rem-time').value = '';
+        renderAll();
+        showToast('Recordatorio diario agregado');
+      } catch (err) {
+        showToast(err.message);
+        await refreshFromCloud(true);
+      }
     });
 
     $('btn-enable-notif').addEventListener('click', async () => {
@@ -1702,7 +1826,6 @@
         exportedAt: new Date().toISOString(),
         baby: BABY_PROFILE.name,
         data: state.data,
-        ...(state.user?.role === 'admin' ? { users: getUsers() } : {}),
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -1713,41 +1836,20 @@
       URL.revokeObjectURL(url);
       showToast('Respaldo descargado');
     });
-
-    $('input-import-json').addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
-        const parsed = JSON.parse(text);
-        if (!parsed.data || !Array.isArray(parsed.data.logs)) {
-          throw new Error('Formato inválido');
-        }
-        state.data = parsed.data;
-        persist();
-        if (state.user?.role === 'admin' && Array.isArray(parsed.users) && parsed.users.length > 0) {
-          saveUsers(parsed.users);
-        }
-        syncSettingsForms();
-        renderAll();
-        showToast('Respaldo importado');
-      } catch {
-        showToast('No se pudo importar el archivo JSON');
-      } finally {
-        e.target.value = '';
-      }
-    });
   }
 
   async function bootstrap() {
     applyTheme(getSavedTheme());
-    await ensureInitialAdmin();
     initAuthEvents();
     initAppEvents();
 
-    const existing = getActiveUser();
-    if (existing) {
-      enterApp(existing, true);
+    try {
+      const existing = await getActiveUser();
+      if (existing) {
+        await enterApp(existing, true);
+      }
+    } catch {
+      // Mostrar pantalla de login si falla la validación inicial
     }
   }
 

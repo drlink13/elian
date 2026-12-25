@@ -581,6 +581,152 @@
     return await invokeDriveAction({ action: 'delete', photoId });
   }
 
+  // ==========================================================================
+  // Recuperación única de datos guardados en localStorage antes de Supabase
+  // ==========================================================================
+  const LEGACY_MIGRATED_FLAG = 'elian_legacy_migrated_v1';
+
+  function detectLegacyLocalData() {
+    if (localStorage.getItem(LEGACY_MIGRATED_FLAG) === 'true') return null;
+
+    const candidates = [];
+    try {
+      const v2 = localStorage.getItem('elian_shared_data_v2');
+      if (v2) candidates.push(JSON.parse(v2));
+    } catch {
+      // ignorar
+    }
+
+    if (candidates.length === 0) {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('cuidado_bebe_data_v1_') && !k.includes('acc_demo_bebe')) {
+          try {
+            candidates.push(JSON.parse(localStorage.getItem(k)));
+          } catch {
+            // ignorar
+          }
+        }
+      }
+    }
+
+    for (const data of candidates) {
+      if (!data || typeof data !== 'object') continue;
+      const logs = Array.isArray(data.logs) ? data.logs : [];
+      const schedules = Array.isArray(data.schedules) ? data.schedules : [];
+      const dailyRoutine = data.dailyRoutine && typeof data.dailyRoutine === 'object' ? data.dailyRoutine : {};
+      const routineDays = Object.entries(dailyRoutine).filter(
+        ([, r]) => r && (r.bath?.done || r.hygiene?.done)
+      );
+      const fixedReminders = Array.isArray(data.settings?.fixedReminders)
+        ? data.settings.fixedReminders
+        : [];
+
+      if (logs.length > 0 || schedules.length > 0 || routineDays.length > 0 || fixedReminders.length > 0) {
+        return {
+          logs,
+          schedules,
+          dailyRoutine,
+          routineDaysCount: routineDays.length,
+          settings: data.settings || {},
+          fixedReminders,
+        };
+      }
+    }
+    return null;
+  }
+
+  function dismissLegacyLocalData() {
+    localStorage.setItem(LEGACY_MIGRATED_FLAG, 'true');
+  }
+
+  async function migrateLegacyLocalDataToCloud(legacy, user, currentSettings) {
+    const sb = getClient();
+
+    for (const l of legacy.logs || []) {
+      await insertLog(
+        {
+          type: l.type,
+          subType: l.subType || null,
+          amount: l.amount || '',
+          burp: l.burp,
+          gas: l.gas,
+          pee: Boolean(l.pee),
+          poop: Boolean(l.poop),
+          poopDetail: l.poopDetail || '',
+          routineType: l.routineType || null,
+          timestamp: l.timestamp || new Date().toISOString(),
+          note: l.note || '',
+          caregiver: l.caregiver || user.name,
+        },
+        user.id
+      );
+    }
+
+    for (const [dateKey, routine] of Object.entries(legacy.dailyRoutine || {})) {
+      if (routine && (routine.bath?.done || routine.hygiene?.done)) {
+        await upsertDailyRoutine(dateKey, {
+          bath: routine.bath || { done: false, timestamp: null, note: '' },
+          hygiene: routine.hygiene || {
+            done: false,
+            timestamp: null,
+            note: '',
+            items: { face: false, clothes: false, cream: false, nose: false, nails: false },
+          },
+        });
+      }
+    }
+
+    for (const s of legacy.schedules || []) {
+      const { data: createdSched, error: schedErr } = await sb
+        .from('care_schedules')
+        .insert({
+          name: s.name || 'Indicación',
+          category: ['medication', 'feeding', 'care'].includes(s.category) ? s.category : 'medication',
+          dosage: s.dosage || '',
+          interval_hours: Number(s.intervalHours || 4),
+          start_at: s.startISO || new Date().toISOString(),
+          duration_mode: s.durationMode === 'count' ? 'count' : 'days',
+          duration_value: Math.max(1, Number(s.durationValue || 1)),
+          notes: s.notes || '',
+          created_by_name: s.createdBy || user.name,
+        })
+        .select('id')
+        .single();
+
+      if (schedErr || !createdSched) throw new Error(schedErr?.message || 'Error migrando indicación.');
+
+      const doseRows = (s.doses || []).map((d, idx) => ({
+        schedule_id: createdSched.id,
+        dose_index: d.index || idx + 1,
+        scheduled_at: d.scheduledISO || new Date().toISOString(),
+        status: ['pending', 'taken', 'missed'].includes(d.status) ? d.status : 'pending',
+        actual_at: d.actualISO || null,
+        caregiver_name: d.caregiver || null,
+      }));
+      if (doseRows.length > 0) {
+        const { error: dErr } = await sb.from('care_doses').insert(doseRows);
+        if (dErr) throw new Error(dErr.message);
+      }
+    }
+
+    if ((legacy.fixedReminders || []).length > 0 || legacy.settings?.feedReminderHours) {
+      const mergedFixed = [...(currentSettings?.fixedReminders || []), ...(legacy.fixedReminders || [])];
+      await updateSettings({
+        feedReminderEnabled:
+          legacy.settings?.feedReminderEnabled !== undefined
+            ? Boolean(legacy.settings.feedReminderEnabled)
+            : currentSettings.feedReminderEnabled,
+        feedReminderLabel: legacy.settings?.feedReminderLabel || currentSettings.feedReminderLabel,
+        feedReminderHours: Number(legacy.settings?.feedReminderHours || currentSettings.feedReminderHours || 3),
+        alertWindowMinutes: Number(legacy.settings?.alertWindowMinutes || currentSettings.alertWindowMinutes || 60),
+        fixedReminders: mergedFixed,
+      });
+    }
+
+    localStorage.setItem(LEGACY_MIGRATED_FLAG, 'true');
+  }
+
   CB.storage = {
     BABY_PROFILE,
     ensureDayRoutine,
@@ -610,5 +756,8 @@
     uploadPhotoToDrive,
     getFullPhotoFromDrive,
     deletePhotoFromDrive,
+    detectLegacyLocalData,
+    dismissLegacyLocalData,
+    migrateLegacyLocalDataToCloud,
   };
 })(window);

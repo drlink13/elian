@@ -1,0 +1,10 @@
+{
+  "name": "Cuidado Bebé - Bitácora y Alertas",
+  "short_name": "Cuidado Bebé",
+  "description": "Aplicación de seguimiento diario para el cuidado del bebé: alimentación, pañales, chanchos, peos, baño, aseo, indicaciones médicas y alertas.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#EFF6FF",
+  "theme_color": "#2563EB",
+  "lang": "es"
+}

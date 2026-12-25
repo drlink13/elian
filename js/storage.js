@@ -1,137 +1,37 @@
 // ==========================================================================
-// storage.js — Bitácora compartida única de Elian y gestión de usuarios (Admin)
+// storage.js — Capa de datos compartida en la nube (Supabase Auth + Postgres + Realtime)
 // ==========================================================================
 (function (global) {
   'use strict';
 
   const CB = (global.CuidadoBebe = global.CuidadoBebe || {});
-  const { uid } = CB.schedule;
 
-  const USERS_KEY = 'elian_users_v2';
-  const SESSION_KEY = 'elian_session_v2';
-  const SHARED_DATA_KEY = 'elian_shared_data_v2';
+  const SUPABASE_URL = 'https://eusrnvgokdhmmuahzcet.supabase.co';
+  const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_zYyrows72Inz4KJnURnQyw_kkLVPi0m';
   const THEME_KEY = 'elian_theme_v2';
 
-  // Perfil fijo y único del bebé
   const BABY_PROFILE = Object.freeze({
     name: 'Elian',
   });
 
-  async function hashPassword(password) {
-    const text = `elian_salt_v2::${password}`;
-    if (typeof crypto !== 'undefined' && crypto.subtle) {
-      const encoded = new TextEncoder().encode(text);
-      const buffer = await crypto.subtle.digest('SHA-256', encoded);
-      return Array.from(new Uint8Array(buffer))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
+  let client = null;
+
+  function getClient() {
+    if (!client) {
+      if (!global.supabase || typeof global.supabase.createClient !== 'function') {
+        throw new Error('No se pudo cargar la conexión con el servidor. Recarga la página.');
+      }
+      client = global.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
     }
-    let h1 = 0xdeadbeef;
-    let h2 = 0x41c6ce57;
-    for (let i = 0; i < text.length; i++) {
-      const ch = text.charCodeAt(i);
-      h1 = Math.imul(h1 ^ ch, 2654435761);
-      h2 = Math.imul(h2 ^ ch, 1597334677);
-    }
-    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+    return client;
   }
 
-  function getUsers() {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(USERS_KEY) || '[]');
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function saveUsers(users) {
-    localStorage.setItem(USERS_KEY, JSON.stringify(users));
-  }
-
-  // Garantiza la existencia del Administrador inicial (admin / elian2026)
-  async function ensureInitialAdmin() {
-    const users = getUsers();
-    if (users.length === 0) {
-      const adminHash = await hashPassword('elian2026');
-      const initialAdmin = {
-        id: 'usr_admin_elian',
-        username: 'admin',
-        name: 'Administrador',
-        role: 'admin',
-        active: true,
-        passwordHash: adminHash,
-        createdAt: new Date().toISOString(),
-      };
-      saveUsers([initialAdmin]);
-    }
-  }
-
-  function getDefaultSharedData() {
-    return {
-      baby: BABY_PROFILE.name,
-      logs: [],
-      dailyRoutine: {},
-      schedules: [],
-      settings: {
-        feedReminderEnabled: true,
-        feedReminderLabel: 'tomar leche',
-        feedReminderHours: 3,
-        alertWindowMinutes: 60,
-        fixedReminders: [],
-      },
-    };
-  }
-
-  function loadSharedData() {
-    try {
-      const raw = localStorage.getItem(SHARED_DATA_KEY);
-      if (!raw) return getDefaultSharedData();
-      const parsed = JSON.parse(raw);
-      const defaults = getDefaultSharedData();
-      return {
-        baby: BABY_PROFILE.name,
-        logs: Array.isArray(parsed.logs) ? parsed.logs : [],
-        dailyRoutine: parsed.dailyRoutine && typeof parsed.dailyRoutine === 'object' ? parsed.dailyRoutine : {},
-        schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
-        settings: {
-          ...defaults.settings,
-          ...(parsed.settings || {}),
-          fixedReminders: Array.isArray(parsed.settings?.fixedReminders)
-            ? parsed.settings.fixedReminders
-            : [],
-        },
-      };
-    } catch {
-      return getDefaultSharedData();
-    }
-  }
-
-  function saveSharedData(data) {
-    localStorage.setItem(SHARED_DATA_KEY, JSON.stringify(data));
-  }
-
-  function ensureDayRoutine(data, dateKey) {
-    if (!data.dailyRoutine[dateKey]) {
-      data.dailyRoutine[dateKey] = {
-        bath: { done: false, timestamp: null, note: '' },
-        hygiene: {
-          done: false,
-          timestamp: null,
-          note: '',
-          items: {
-            face: false,
-            clothes: false,
-            cream: false,
-            nose: false,
-            nails: false,
-          },
-        },
-      };
-    }
-    return data.dailyRoutine[dateKey];
+  function usernameToEmail(raw) {
+    const clean = String(raw || '')
+      .trim()
+      .toLowerCase();
+    if (!clean) return '';
+    return clean.includes('@') ? clean : `${clean}@elian.app`;
   }
 
   function getSavedTheme() {
@@ -142,143 +42,440 @@
     localStorage.setItem(THEME_KEY, theme === 'night' ? 'night' : 'day');
   }
 
-  function setSession(userId) {
-    localStorage.setItem(
-      SESSION_KEY,
-      JSON.stringify({ userId, loggedAt: new Date().toISOString() })
-    );
+  function defaultRoutineForDay() {
+    return {
+      bath: { done: false, timestamp: null, note: '' },
+      hygiene: {
+        done: false,
+        timestamp: null,
+        note: '',
+        items: {
+          face: false,
+          clothes: false,
+          cream: false,
+          nose: false,
+          nails: false,
+        },
+      },
+    };
   }
 
-  function clearSession() {
-    localStorage.removeItem(SESSION_KEY);
-  }
-
-  function getActiveUser() {
-    try {
-      const session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-      if (!session?.userId) return null;
-      const user = getUsers().find((u) => u.id === session.userId);
-      if (!user || !user.active) return null;
-      return user;
-    } catch {
-      return null;
+  function ensureDayRoutine(data, dateKey) {
+    if (!data.dailyRoutine[dateKey]) {
+      data.dailyRoutine[dateKey] = defaultRoutineForDay();
     }
+    return data.dailyRoutine[dateKey];
+  }
+
+  // ==========================================================================
+  // Autenticación y Perfil de Cuidador
+  // ==========================================================================
+  async function fetchCaregiverProfile(userId) {
+    const sb = getClient();
+    const { data, error } = await sb
+      .from('caregivers')
+      .select('user_id, username, name, role, active')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (error) throw new Error('No se pudo validar tu perfil de cuidador.');
+    if (!data || !data.active) return null;
+    return {
+      id: data.user_id,
+      username: data.username,
+      name: data.name,
+      role: data.role,
+      active: data.active,
+    };
   }
 
   async function loginUser(username, password) {
-    await ensureInitialAdmin();
-    const normalized = String(username || '').trim().toLowerCase();
-    const user = getUsers().find((u) => u.username === normalized);
-    if (!user) {
+    const sb = getClient();
+    const email = usernameToEmail(username);
+    if (!email || !password) {
+      throw new Error('Ingresa tu usuario y contraseña.');
+    }
+
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error || !data?.user) {
       throw new Error('Usuario o contraseña incorrectos.');
     }
-    if (!user.active) {
-      throw new Error('Este usuario está desactivado. Consulta al administrador.');
+
+    const profile = await fetchCaregiverProfile(data.user.id);
+    if (!profile) {
+      await sb.auth.signOut();
+      throw new Error('Este usuario está desactivado o no está autorizado.');
     }
-    const hash = await hashPassword(password);
-    if (user.passwordHash !== hash) {
-      throw new Error('Usuario o contraseña incorrectos.');
-    }
-    setSession(user.id);
-    return user;
+    return profile;
   }
 
-  // Operaciones exclusivas de Administrador
-  async function createUserByAdmin(actingUser, { name, username, password, role }) {
-    if (!actingUser || actingUser.role !== 'admin') {
-      throw new Error('Solo el administrador puede crear usuarios.');
+  async function getActiveUser() {
+    const sb = getClient();
+    const { data } = await sb.auth.getSession();
+    const userId = data?.session?.user?.id;
+    if (!userId) return null;
+
+    const profile = await fetchCaregiverProfile(userId);
+    if (!profile) {
+      await sb.auth.signOut();
+      return null;
     }
-    const normalized = String(username || '').trim().toLowerCase();
-    if (!normalized || normalized.length < 2) {
-      throw new Error('Ingresa un nombre de usuario válido.');
-    }
-    if (!password || password.length < 4) {
-      throw new Error('La contraseña debe tener al menos 4 caracteres.');
-    }
-    const users = getUsers();
-    if (users.some((u) => u.username === normalized)) {
-      throw new Error('Ese usuario ya existe.');
-    }
-    const user = {
-      id: uid('usr'),
-      username: normalized,
-      name: String(name || '').trim(),
-      role: role === 'admin' ? 'admin' : 'caregiver',
-      active: true,
-      passwordHash: await hashPassword(password),
-      createdAt: new Date().toISOString(),
+    return profile;
+  }
+
+  async function clearSession() {
+    const sb = getClient();
+    await sb.auth.signOut();
+  }
+
+  // ==========================================================================
+  // Lectura y Mapeo de Datos Compartidos de Elian
+  // ==========================================================================
+  function mapLogRow(row) {
+    return {
+      id: row.id,
+      type: row.type,
+      subType: row.sub_type || null,
+      amount: row.amount || '',
+      burp: row.type === 'gas' ? Boolean(row.gas_burp) : row.burp || 'pending',
+      gas: row.type === 'gas' ? Boolean(row.gas_fart) : row.gas || 'pending',
+      pee: Boolean(row.pee),
+      poop: Boolean(row.poop),
+      poopDetail: row.poop_detail || '',
+      routineType: row.routine_type || null,
+      timestamp: row.occurred_at,
+      note: row.note || '',
+      caregiver: row.caregiver_name || '',
     };
-    users.push(user);
-    saveUsers(users);
-    return user;
   }
 
-  async function changeUserPasswordByAdmin(actingUser, targetUserId, newPassword) {
-    if (!actingUser || actingUser.role !== 'admin') {
-      throw new Error('Solo el administrador puede cambiar contraseñas.');
+  async function fetchAllSharedData() {
+    const sb = getClient();
+
+    const [logsRes, routinesRes, schedsRes, dosesRes, settingsRes] = await Promise.all([
+      sb.from('care_logs').select('*').order('occurred_at', { ascending: false }).limit(500),
+      sb.from('daily_routines').select('*'),
+      sb.from('care_schedules').select('*').order('created_at', { ascending: false }),
+      sb.from('care_doses').select('*').order('dose_index', { ascending: true }),
+      sb.from('elian_settings').select('*').eq('id', 1).maybeSingle(),
+    ]);
+
+    if (logsRes.error) throw new Error(logsRes.error.message);
+    if (routinesRes.error) throw new Error(routinesRes.error.message);
+    if (schedsRes.error) throw new Error(schedsRes.error.message);
+    if (dosesRes.error) throw new Error(dosesRes.error.message);
+    if (settingsRes.error) throw new Error(settingsRes.error.message);
+
+    const dailyRoutine = {};
+    for (const r of routinesRes.data || []) {
+      dailyRoutine[r.date_key] = {
+        bath: {
+          done: Boolean(r.bath_done),
+          timestamp: r.bath_at || null,
+          note: r.bath_note || '',
+        },
+        hygiene: {
+          done: Boolean(r.hygiene_done),
+          timestamp: r.hygiene_at || null,
+          note: r.hygiene_note || '',
+          items: {
+            face: false,
+            clothes: false,
+            cream: false,
+            nose: false,
+            nails: false,
+            ...(r.hygiene_items || {}),
+          },
+        },
+      };
     }
-    if (!newPassword || newPassword.length < 4) {
-      throw new Error('La contraseña debe tener al menos 4 caracteres.');
+
+    const dosesBySched = {};
+    for (const d of dosesRes.data || []) {
+      if (!dosesBySched[d.schedule_id]) dosesBySched[d.schedule_id] = [];
+      dosesBySched[d.schedule_id].push({
+        id: d.id,
+        index: d.dose_index,
+        scheduledISO: d.scheduled_at,
+        status: d.status,
+        actualISO: d.actual_at || null,
+        caregiver: d.caregiver_name || null,
+      });
     }
-    const users = getUsers();
-    const target = users.find((u) => u.id === targetUserId);
-    if (!target) throw new Error('Usuario no encontrado.');
-    target.passwordHash = await hashPassword(newPassword);
-    saveUsers(users);
-    return target;
+
+    const schedules = (schedsRes.data || []).map((s) => ({
+      id: s.id,
+      name: s.name,
+      category: s.category,
+      dosage: s.dosage || '',
+      intervalHours: Number(s.interval_hours),
+      startISO: s.start_at,
+      durationMode: s.duration_mode,
+      durationValue: Number(s.duration_value),
+      notes: s.notes || '',
+      createdBy: s.created_by_name || '',
+      doses: dosesBySched[s.id] || [],
+    }));
+
+    const st = settingsRes.data || {};
+    return {
+      baby: BABY_PROFILE.name,
+      logs: (logsRes.data || []).map(mapLogRow),
+      dailyRoutine,
+      schedules,
+      settings: {
+        feedReminderEnabled: st.feed_reminder_enabled !== undefined ? Boolean(st.feed_reminder_enabled) : true,
+        feedReminderLabel: st.feed_reminder_label || 'tomar leche',
+        feedReminderHours: Number(st.feed_reminder_hours || 3),
+        alertWindowMinutes: Number(st.alert_window_minutes || 60),
+        fixedReminders: Array.isArray(st.fixed_reminders) ? st.fixed_reminders : [],
+      },
+    };
   }
 
-  function toggleUserActiveByAdmin(actingUser, targetUserId) {
-    if (!actingUser || actingUser.role !== 'admin') {
-      throw new Error('Solo el administrador puede modificar usuarios.');
-    }
-    const users = getUsers();
-    const target = users.find((u) => u.id === targetUserId);
-    if (!target) throw new Error('Usuario no encontrado.');
+  // ==========================================================================
+  // Escrituras Granulares (Seguras para múltiples celulares simultáneos)
+  // ==========================================================================
+  async function insertLog(entry, userId) {
+    const sb = getClient();
+    const row = {
+      type: entry.type,
+      sub_type: entry.subType || null,
+      amount: entry.amount || '',
+      burp: entry.type === 'feeding' ? entry.burp || 'pending' : null,
+      gas: entry.type === 'feeding' ? entry.gas || 'pending' : null,
+      pee: Boolean(entry.pee),
+      poop: Boolean(entry.poop),
+      poop_detail: entry.poopDetail || '',
+      gas_burp: entry.type === 'gas' ? Boolean(entry.burp) : false,
+      gas_fart: entry.type === 'gas' ? Boolean(entry.gas) : false,
+      routine_type: entry.routineType || null,
+      note: entry.note || '',
+      occurred_at: entry.timestamp,
+      caregiver_name: entry.caregiver,
+      created_by: userId || null,
+    };
 
-    if (target.role === 'admin' && target.active) {
-      const otherActiveAdmins = users.filter((u) => u.role === 'admin' && u.active && u.id !== target.id);
-      if (otherActiveAdmins.length === 0) {
-        throw new Error('Debe permanecer al menos un administrador activo.');
-      }
-    }
-    target.active = !target.active;
-    saveUsers(users);
-    return target;
+    const { data, error } = await sb.from('care_logs').insert(row).select('*').single();
+    if (error) throw new Error(error.message);
+    return mapLogRow(data);
   }
 
-  function deleteUserByAdmin(actingUser, targetUserId) {
-    if (!actingUser || actingUser.role !== 'admin') {
-      throw new Error('Solo el administrador puede eliminar usuarios.');
+  async function updateLog(logId, patch) {
+    const sb = getClient();
+    const dbPatch = {};
+    if (patch.timestamp !== undefined) dbPatch.occurred_at = patch.timestamp;
+    if (patch.note !== undefined) dbPatch.note = patch.note;
+    if (patch.burp !== undefined) dbPatch.burp = patch.burp;
+    if (patch.gas !== undefined) dbPatch.gas = patch.gas;
+    if (patch.caregiver !== undefined) dbPatch.caregiver_name = patch.caregiver;
+
+    const { error } = await sb.from('care_logs').update(dbPatch).eq('id', logId);
+    if (error) throw new Error(error.message);
+  }
+
+  async function deleteLog(logId) {
+    const sb = getClient();
+    const { error } = await sb.from('care_logs').delete().eq('id', logId);
+    if (error) throw new Error(error.message);
+  }
+
+  async function upsertDailyRoutine(dateKey, routineObj) {
+    const sb = getClient();
+    const row = {
+      date_key: dateKey,
+      bath_done: Boolean(routineObj.bath.done),
+      bath_at: routineObj.bath.timestamp || null,
+      bath_note: routineObj.bath.note || '',
+      hygiene_done: Boolean(routineObj.hygiene.done),
+      hygiene_at: routineObj.hygiene.timestamp || null,
+      hygiene_note: routineObj.hygiene.note || '',
+      hygiene_items: routineObj.hygiene.items || {},
+      updated_at: new Date().toISOString(),
+    };
+
+    const { error } = await sb.from('daily_routines').upsert(row, { onConflict: 'date_key' });
+    if (error) throw new Error(error.message);
+  }
+
+  async function createScheduleWithDoses(sched, doses) {
+    const sb = getClient();
+    const { data: createdSched, error: schedErr } = await sb
+      .from('care_schedules')
+      .insert({
+        name: sched.name,
+        category: sched.category,
+        dosage: sched.dosage || '',
+        interval_hours: sched.intervalHours,
+        start_at: sched.startISO,
+        duration_mode: sched.durationMode,
+        duration_value: sched.durationValue,
+        notes: sched.notes || '',
+        created_by_name: sched.createdBy,
+      })
+      .select('*')
+      .single();
+
+    if (schedErr || !createdSched) throw new Error(schedErr?.message || 'Error guardando indicación.');
+
+    const doseRows = doses.map((d) => ({
+      schedule_id: createdSched.id,
+      dose_index: d.index,
+      scheduled_at: d.scheduledISO,
+      status: 'pending',
+    }));
+
+    const { error: dosesErr } = await sb.from('care_doses').insert(doseRows);
+    if (dosesErr) {
+      await sb.from('care_schedules').delete().eq('id', createdSched.id);
+      throw new Error(dosesErr.message);
     }
-    const users = getUsers();
-    const target = users.find((u) => u.id === targetUserId);
-    if (!target) throw new Error('Usuario no encontrado.');
-    if (target.id === actingUser.id) {
-      throw new Error('No puedes eliminar tu propia sesión activa.');
+    return createdSched.id;
+  }
+
+  async function updateDose(doseId, { status, actualISO, caregiver }) {
+    const sb = getClient();
+    const { error } = await sb
+      .from('care_doses')
+      .update({
+        status,
+        actual_at: actualISO || null,
+        caregiver_name: caregiver || null,
+      })
+      .eq('id', doseId);
+    if (error) throw new Error(error.message);
+  }
+
+  async function deleteSchedule(scheduleId) {
+    const sb = getClient();
+    const { error } = await sb.from('care_schedules').delete().eq('id', scheduleId);
+    if (error) throw new Error(error.message);
+  }
+
+  async function updateSettings(settings) {
+    const sb = getClient();
+    const { error } = await sb
+      .from('elian_settings')
+      .update({
+        feed_reminder_enabled: Boolean(settings.feedReminderEnabled),
+        feed_reminder_label: settings.feedReminderLabel,
+        feed_reminder_hours: Number(settings.feedReminderHours),
+        alert_window_minutes: Number(settings.alertWindowMinutes),
+        fixed_reminders: settings.fixedReminders || [],
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', 1);
+    if (error) throw new Error(error.message);
+  }
+
+  // ==========================================================================
+  // Sincronización en Tiempo Real (Supabase Realtime)
+  // ==========================================================================
+  function subscribeSharedChanges(onChange) {
+    const sb = getClient();
+    let timer = null;
+    const trigger = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        onChange();
+      }, 280);
+    };
+
+    const channel = sb
+      .channel('elian-shared-sync')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'care_logs' }, trigger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_routines' }, trigger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'care_schedules' }, trigger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'care_doses' }, trigger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'elian_settings' }, trigger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'caregivers' }, trigger)
+      .subscribe();
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      sb.removeChannel(channel);
+    };
+  }
+
+  // ==========================================================================
+  // Gestión de Usuarios (Solo Administrador vía Edge Function segura)
+  // ==========================================================================
+  async function listCaregivers() {
+    const sb = getClient();
+    const { data, error } = await sb
+      .from('caregivers')
+      .select('user_id, username, name, role, active, created_at')
+      .order('created_at', { ascending: true });
+    if (error) throw new Error(error.message);
+    return (data || []).map((u) => ({
+      id: u.user_id,
+      username: u.username,
+      name: u.name,
+      role: u.role,
+      active: u.active,
+    }));
+  }
+
+  async function invokeAdminAction(payload) {
+    const sb = getClient();
+    const { data: sessionData } = await sb.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) throw new Error('Sesión expirada. Vuelve a iniciar sesión.');
+
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-users`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(json.error || 'No se pudo completar la operación.');
     }
-    if (target.role === 'admin') {
-      const otherAdmins = users.filter((u) => u.role === 'admin' && u.active && u.id !== target.id);
-      if (otherAdmins.length === 0) {
-        throw new Error('Debe existir al menos un administrador activo.');
-      }
-    }
-    saveUsers(users.filter((u) => u.id !== targetUserId));
+    return json;
+  }
+
+  async function createUserByAdmin({ name, username, password, role }) {
+    const res = await invokeAdminAction({ action: 'create', name, username, password, role });
+    return res.user;
+  }
+
+  async function changeUserPasswordByAdmin(targetUserId, password) {
+    await invokeAdminAction({ action: 'change_password', userId: targetUserId, password });
+  }
+
+  async function toggleUserActiveByAdmin(targetUserId) {
+    const res = await invokeAdminAction({ action: 'toggle_active', userId: targetUserId });
+    return res.user;
+  }
+
+  async function deleteUserByAdmin(targetUserId) {
+    await invokeAdminAction({ action: 'delete', userId: targetUserId });
   }
 
   CB.storage = {
     BABY_PROFILE,
-    ensureInitialAdmin,
-    getUsers,
-    saveUsers,
-    loadSharedData,
-    saveSharedData,
     ensureDayRoutine,
     getSavedTheme,
     saveTheme,
     loginUser,
-    clearSession,
     getActiveUser,
+    clearSession,
+    fetchAllSharedData,
+    insertLog,
+    updateLog,
+    deleteLog,
+    upsertDailyRoutine,
+    createScheduleWithDoses,
+    updateDose,
+    deleteSchedule,
+    updateSettings,
+    subscribeSharedChanges,
+    listCaregivers,
     createUserByAdmin,
     changeUserPasswordByAdmin,
     toggleUserActiveByAdmin,

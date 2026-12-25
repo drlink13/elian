@@ -54,7 +54,7 @@
           <span id="header-role-tag" class="role-tag">Cuidador</span>
         </div>
         <div class="topbar-sub">
-          <span id="header-user-name">Usuario</span> · <span id="header-today-date">Hoy</span>
+          <span id="header-user-name">Usuario</span> · <span id="header-today-date">Hoy</span> · <span id="sync-status">En línea</span>
         </div>
       </div>
 
@@ -308,7 +308,7 @@
               </div>
               <div class="field">
                 <label for="new-user-password">Contraseña</label>
-                <input id="new-user-password" class="input" type="password" placeholder="Mín. 4 caracteres" minlength="4" required />
+                <input id="new-user-password" class="input" type="password" placeholder="Mín. 6 caracteres" minlength="6" required />
               </div>
             </div>
             <button class="btn btn-primary btn-block" type="submit">Crear usuario</button>
@@ -382,12 +382,8 @@
               Activar notificaciones del navegador
             </button>
             <button id="btn-export-json" class="btn btn-ghost btn-block" type="button">
-              Exportar respaldo compartido (JSON)
+              Exportar respaldo (JSON)
             </button>
-            <label class="btn btn-ghost btn-block" style="cursor:pointer;">
-              Importar respaldo compartido (JSON)
-              <input id="input-import-json" type="file" accept="application/json" class="hidden" />
-            </label>
           </div>
         </div>
       </section>
@@ -442,6 +438,7 @@
 
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
   <script defer src="./js/schedule.js"></script>
   <script defer src="./js/storage.js"></script>
   <script defer src="./js/app.js"></script>

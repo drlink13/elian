@@ -216,6 +216,7 @@
       durationValue: Number(s.duration_value),
       notes: s.notes || '',
       createdBy: s.created_by_name || '',
+      notifyOffsets: Array.isArray(s.notify_offsets) ? s.notify_offsets.map(Number) : [30, 0],
       doses: dosesBySched[s.id] || [],
     }));
 
@@ -244,6 +245,7 @@
         feedReminderLabel: st.feed_reminder_label || 'tomar leche',
         feedReminderHours: Number(st.feed_reminder_hours || 3),
         alertWindowMinutes: Number(st.alert_window_minutes || 60),
+        feedNotifyOffsets: Array.isArray(st.feed_notify_offsets) ? st.feed_notify_offsets.map(Number) : [60, 30, 0],
         fixedReminders: Array.isArray(st.fixed_reminders) ? st.fixed_reminders : [],
       },
     };
@@ -328,6 +330,7 @@
         duration_value: sched.durationValue,
         notes: sched.notes || '',
         created_by_name: sched.createdBy,
+        notify_offsets: Array.isArray(sched.notifyOffsets) ? sched.notifyOffsets : [30, 0],
       })
       .select('*')
       .single();
@@ -376,7 +379,8 @@
         feed_reminder_enabled: Boolean(settings.feedReminderEnabled),
         feed_reminder_label: settings.feedReminderLabel,
         feed_reminder_hours: Number(settings.feedReminderHours),
-        alert_window_minutes: Number(settings.alertWindowMinutes),
+        alert_window_minutes: Number(settings.alertWindowMinutes || 60),
+        feed_notify_offsets: Array.isArray(settings.feedNotifyOffsets) ? settings.feedNotifyOffsets : [60, 30, 0],
         fixed_reminders: settings.fixedReminders || [],
         updated_at: new Date().toISOString(),
       })

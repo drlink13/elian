@@ -1,22 +1,15 @@
-# Cuidado Bebé — Bitácora y Alertas
+# Elian — Bitácora Compartida de Cuidado
 
-Aplicación web con temática azul diseñada para registrar de forma sencilla, rápida y dinámica el cuidado diario de un bebé, con sistema de inicio de sesión, cálculo automático de indicaciones médicas y alertas en tiempo real.
+Aplicación web mobile-first con temática azul diseñada exclusivamente para el cuidado diario compartido de **Elian**.
 
-## Funcionalidades
+## Características
 
-- **Inicio de sesión y cuidadores**: Registro e ingreso con usuario/correo y contraseña (guardado seguro local con hash SHA-256) y soporte para múltiples cuidadores.
-- **Alertas al iniciar sesión y eventos próximos**:
-  - Al ingresar, muestra un resumen emergente y un panel superior en vivo con eventos vencidos y próximos (ej. *"En 20 minutos debe tomar leche"*, *"En 20 minutos debe tomar fórmula"*, *"Toca pastilla en 15 min"*).
-  - Recordatorios configurables de alimentación (leche materna, fórmula, comida) y notificaciones opcionales del navegador.
+- **Bitácora única para Elian**: Todos los cuidadores comparten los mismos registros, rutina diaria, indicaciones médicas y alertas.
+- **Acceso cerrado gestionado por el administrador**: Sin registro público. El administrador crea, activa/desactiva, elimina y actualiza contraseñas de los cuidadores desde la pestaña **Gestión**.
+- **Diseño móvil limpio y profesional**: Sin emojis ni iconos decorativos; navegación inferior fija, modales tipo bottom-sheet, botones táctiles amplios y modo noche azul marino.
+- **Alertas al iniciar sesión y en vivo**: Notifica eventos atrasados y próximos (ej. *"En 20 minutos debe tomar fórmula"*, *"En 20 minutos debe tomar leche"*, *"Toca pastilla"*).
 - **Registro rápido con hora actual o editable**:
-  - **Alimentación**: Leche materna, fórmula, leche extraída, comida/papilla o agua, con cantidad opcional y registro integrado (y editable después) de **chanchos (eructos)** y **peos (gases)** después de comer.
-  - **Pañal**: Registro dinámico de **pipí**, **caca** o ambos, con detalles opcionales.
-  - **Rutina diaria**: Control diario de **baño diario** y **aseo diario** (con sub-tareas opcionales) y registro de hora.
-- **Indicaciones médicas y cálculo automático**:
-  - Agrega indicaciones como *"Pastilla cada 4 horas empezando a las 03:00"*.
-  - Calcula automáticamente todas las tomas programadas y permite marcar cada dosis como **Tomada**, **No tomada** o **Pendiente**, mostrando el progreso en tiempo real.
-- **Historial por fecha y respaldo**: Navega por días anteriores, filtra registros y exporta/importa copias de seguridad en formato JSON.
-
-## Uso local o en GitHub Pages
-
-Este proyecto está desarrollado en HTML5, CSS3 y JavaScript moderno (sin dependencias externas de compilación), por lo que puede abrirse directamente en el navegador o publicarse en **GitHub Pages** desde la rama principal.
+  - Alimentación (fórmula, leche materna, leche extraída, papilla, agua) con seguimiento de **chanchos** y **peos** editables en un toque.
+  - Pañal (pipí, caca o ambos).
+  - Rutina diaria de **baño diario** y **aseo diario**.
+- **Indicaciones médicas calculadas**: Calcula automáticamente todas las tomas según frecuencia (ej. cada 4 horas desde las 03:00) y registra si cada dosis fue tomada o no.

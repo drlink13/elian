@@ -60,10 +60,49 @@
     if (abs < 1) return 'menos de 1 minuto';
     if (abs === 1) return '1 minuto';
     if (abs < 60) return `${abs} minutos`;
-    const h = Math.floor(abs / 60);
-    const m = abs % 60;
-    if (m === 0) return h === 1 ? '1 hora' : `${h} horas`;
-    return `${h} h ${m} min`;
+    if (abs < 1440) {
+      const h = Math.floor(abs / 60);
+      const m = abs % 60;
+      if (m === 0) return h === 1 ? '1 hora' : `${h} horas`;
+      return `${h} h ${m} min`;
+    }
+    const days = Math.floor(abs / 1440);
+    const remHours = Math.floor((abs % 1440) / 60);
+    const dayLabel = days === 1 ? '1 día' : `${days} días`;
+    if (remHours === 0) return dayLabel;
+    return `${dayLabel} ${remHours} h`;
+  }
+
+  function normalizeOffsets(raw, fallback = [30, 0]) {
+    if (!Array.isArray(raw)) return fallback.slice().sort((a, b) => b - a);
+    const cleaned = Array.from(
+      new Set(
+        raw
+          .map((n) => Math.round(Number(n)))
+          .filter((n) => Number.isFinite(n) && n >= 0 && n <= 43200)
+      )
+    ).sort((a, b) => b - a);
+    return cleaned.length > 0 ? cleaned : fallback.slice().sort((a, b) => b - a);
+  }
+
+  function formatOffsetLabel(minutes) {
+    const m = Math.round(Number(minutes));
+    if (m <= 0) return 'A la hora';
+    if (m % 1440 === 0) {
+      const d = m / 1440;
+      return d === 1 ? '1 día antes' : `${d} días antes`;
+    }
+    if (m % 60 === 0) {
+      const h = m / 60;
+      return h === 1 ? '1 h antes' : `${h} h antes`;
+    }
+    return `${m} min antes`;
+  }
+
+  function formatOffsetsSummary(offsets) {
+    const list = normalizeOffsets(offsets, []);
+    if (list.length === 0) return 'Sin avisos previos';
+    return list.map(formatOffsetLabel).join(', ');
   }
 
   function generateDoses(startISO, intervalHours, durationMode = 'days', durationValue = 1) {
@@ -103,7 +142,6 @@
     const todayKey = getDateKey(now);
     const alerts = [];
     const settings = data.settings || {};
-    const windowMin = Number(settings.alertWindowMinutes || 60);
 
     // 1. Alerta automática de próxima leche / fórmula (todo el día)
     if (settings.feedReminderEnabled) {
@@ -118,9 +156,10 @@
         const nextDate = new Date(nextMs);
         const diffMin = Math.round((nextMs - nowMs) / 60000);
         const label = settings.feedReminderLabel || 'tomar leche';
+        const feedOffsets = normalizeOffsets(settings.feedNotifyOffsets, [60, 30, 0]);
+        const maxOff = feedOffsets[0] || 60;
 
-        // Mostrar si está vencida, es hoy, o cae dentro de la ventana de anticipación (ej. madrugada siguiente)
-        if (diffMin < 0 || getDateKey(nextDate) === todayKey || diffMin <= windowMin) {
+        if (diffMin < 0 || getDateKey(nextDate) === todayKey || diffMin <= maxOff) {
           let title;
           let severity = 'info';
           if (diffMin < -1) {
@@ -131,19 +170,18 @@
             severity = 'urgent';
           } else {
             title = `En ${formatDurationEs(diffMin)} debe ${label}`;
-            severity = diffMin <= 25 ? 'soon' : 'info';
+            severity = diffMin <= 30 ? 'soon' : 'info';
           }
 
           alerts.push({
-            id: 'auto_feeding_next',
+            id: `auto_feeding_${Math.round(nextMs / 60000)}`,
             kind: 'feeding',
             title,
-            subtitle: `Hora estimada ${formatTime(nextDate)} (cada ${hours} h desde las ${formatTime(
-              lastFeed.timestamp
-            )})`,
+            subtitle: `Hora estimada ${formatTime(nextDate)} · Avisos: ${formatOffsetsSummary(feedOffsets)}`,
             diffMin,
             targetMs: nextMs,
             severity,
+            notifyOffsets: feedOffsets,
             actionType: 'log-feeding',
             actionLabel: 'Registrar',
           });
@@ -151,8 +189,10 @@
       }
     }
 
-    // 2. Todas las dosis pendientes de indicaciones de hoy (y vencidas o inminentes de mañana)
+    // 2. Todas las dosis pendientes de hoy + eventos futuros dentro de su anticipación (ej. 1 día antes)
     for (const sched of data.schedules || []) {
+      const schedOffsets = normalizeOffsets(sched.notifyOffsets, [30, 0]);
+      const maxOff = schedOffsets[0] || 60;
       const pendingDoses = (sched.doses || [])
         .filter((d) => d.status === 'pending')
         .sort((a, b) => new Date(a.scheduledISO).getTime() - new Date(b.scheduledISO).getTime());
@@ -163,9 +203,9 @@
 
         const isToday = getDateKey(dose.scheduledISO) === todayKey;
         const isOverdue = diffMin < 0 && diffMin >= -720;
-        const isImminentNextDay = diffMin >= 0 && diffMin <= windowMin;
+        const isWithinAnticipation = diffMin >= 0 && diffMin <= maxOff;
 
-        if (isToday || isOverdue || isImminentNextDay) {
+        if (isToday || isOverdue || isWithinAnticipation) {
           const doseInfo = sched.dosage ? ` (${sched.dosage})` : '';
           let title;
           let severity = 'info';
@@ -178,21 +218,23 @@
             severity = 'urgent';
           } else {
             title = `En ${formatDurationEs(diffMin)} toca ${sched.name}${doseInfo}`;
-            severity = diffMin <= 25 ? 'soon' : 'info';
+            severity = diffMin <= 30 ? 'soon' : 'info';
           }
 
+          const isSingle = sched.doses.length === 1;
           alerts.push({
             id: `dose_${sched.id}_${dose.id}`,
             kind: 'dose',
             title,
-            subtitle: `Dosis #${dose.index} · ${formatShortDate(dose.scheduledISO)} ${formatTime(
+            subtitle: `${isSingle ? 'Evento' : `Dosis #${dose.index}`} · ${formatShortDate(
               dose.scheduledISO
-            )}`,
+            )} ${formatTime(dose.scheduledISO)} · Avisos: ${formatOffsetsSummary(schedOffsets)}`,
             diffMin,
             targetMs: schedMs,
             severity,
+            notifyOffsets: schedOffsets,
             actionType: 'take-dose',
-            actionLabel: 'Tomada',
+            actionLabel: isSingle ? 'Hecho' : 'Tomada',
             scheduleId: sched.id,
             doseId: dose.id,
           });
@@ -206,6 +248,7 @@
       const targetDate = combineDateTime(todayKey, rem.time);
       const targetMs = targetDate.getTime();
       const diffMin = Math.round((targetMs - nowMs) / 60000);
+      const remOffsets = normalizeOffsets(rem.notifyOffsets, [60, 30, 0]);
 
       let title;
       let severity = 'info';
@@ -217,17 +260,18 @@
         severity = 'urgent';
       } else {
         title = `En ${formatDurationEs(diffMin)}: ${rem.title}`;
-        severity = diffMin <= 25 ? 'soon' : 'info';
+        severity = diffMin <= 30 ? 'soon' : 'info';
       }
 
       alerts.push({
-        id: `rem_${rem.id}`,
+        id: `rem_${rem.id}_${todayKey}`,
         kind: 'reminder',
         title,
-        subtitle: `Recordatorio diario · ${rem.time}`,
+        subtitle: `Diario ${rem.time} · Avisos: ${formatOffsetsSummary(remOffsets)}`,
         diffMin,
         targetMs,
         severity,
+        notifyOffsets: remOffsets,
         actionType: 'complete-reminder',
         actionLabel: 'Listo',
         reminderId: rem.id,
@@ -246,6 +290,9 @@
     formatTime,
     formatShortDate,
     formatDurationEs,
+    normalizeOffsets,
+    formatOffsetLabel,
+    formatOffsetsSummary,
     generateDoses,
     computeUpcomingAlerts,
   };

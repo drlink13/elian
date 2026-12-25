@@ -146,53 +146,7 @@
     const alerts = [];
     const settings = data.settings || {};
 
-    // 1. Alerta automática de próxima leche / fórmula (todo el día)
-    if (settings.feedReminderEnabled) {
-      const feedings = (data.logs || [])
-        .filter((l) => l.type === 'feeding')
-        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-
-      if (feedings.length > 0) {
-        const lastFeed = feedings[0];
-        const hours = Number(settings.feedReminderHours || 3);
-        const nextMs = new Date(lastFeed.timestamp).getTime() + hours * 60 * 60 * 1000;
-        const nextDate = new Date(nextMs);
-        const diffMin = Math.round((nextMs - nowMs) / 60000);
-        const label = settings.feedReminderLabel || 'tomar leche';
-        const feedOffsets = normalizeOffsets(settings.feedNotifyOffsets, [60, 30, 0]);
-        const maxOff = feedOffsets[0] || 60;
-
-        if (diffMin < 0 || getDateKey(nextDate) === todayKey || diffMin <= maxOff) {
-          let title;
-          let severity = 'info';
-          if (diffMin < -1) {
-            title = `Atrasado hace ${formatDurationEs(diffMin)}: Elian debe ${label}`;
-            severity = 'urgent';
-          } else if (diffMin <= 0) {
-            title = `Ahora: Elian debe ${label}`;
-            severity = 'urgent';
-          } else {
-            title = `En ${formatDurationEs(diffMin)} debe ${label}`;
-            severity = diffMin <= 30 ? 'soon' : 'info';
-          }
-
-          alerts.push({
-            id: `auto_feeding_${Math.round(nextMs / 60000)}`,
-            kind: 'feeding',
-            title,
-            subtitle: `Hora estimada ${formatTime(nextDate)} · Avisos: ${formatOffsetsSummary(feedOffsets)}`,
-            diffMin,
-            targetMs: nextMs,
-            severity,
-            notifyOffsets: feedOffsets,
-            actionType: 'log-feeding',
-            actionLabel: 'Registrar',
-          });
-        }
-      }
-    }
-
-    // 2. Todas las dosis pendientes de hoy + eventos futuros dentro de su anticipación (ej. 1 día antes)
+    // 1. Todas las dosis pendientes de hoy + eventos futuros dentro de su anticipación (ej. 1 día antes)
     for (const sched of data.schedules || []) {
       const schedOffsets = normalizeOffsets(sched.notifyOffsets, [30, 0]);
       const maxOff = schedOffsets[0] || 60;

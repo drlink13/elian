@@ -108,14 +108,17 @@
   function generateDoses(startISO, intervalHours, durationMode = 'days', durationValue = 1) {
     const startMs = new Date(startISO).getTime();
     const interval = Number(intervalHours);
-    const durVal = Number(durationValue);
+    const durVal = durationMode === 'permanent' ? 7 : Number(durationValue);
 
     if (Number.isNaN(startMs) || !interval || interval <= 0 || !durVal || durVal <= 0) {
       return [];
     }
 
     let totalDoses;
-    if (durationMode === 'count') {
+    if (durationMode === 'permanent') {
+      // Genera una ventana inicial de 7 días (se extiende automáticamente conforme avanzan los días)
+      totalDoses = Math.min(Math.max(6, Math.round((7 * 24) / interval)), 60);
+    } else if (durationMode === 'count') {
       totalDoses = Math.min(Math.max(1, Math.round(durVal)), 120);
     } else {
       totalDoses = Math.min(Math.max(1, Math.round((durVal * 24) / interval)), 120);

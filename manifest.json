@@ -1,10 +1,10 @@
 {
-  "name": "Cuidado Bebé - Bitácora y Alertas",
-  "short_name": "Cuidado Bebé",
-  "description": "Aplicación de seguimiento diario para el cuidado del bebé: alimentación, pañales, chanchos, peos, baño, aseo, indicaciones médicas y alertas.",
+  "name": "Elian — Bitácora de Cuidado",
+  "short_name": "Elian",
+  "description": "Bitácora compartida para el cuidado diario de Elian: alimentación, pañales, chanchos, peos, baño, aseo diario, indicaciones médicas y alertas.",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#EFF6FF",
-  "theme_color": "#2563EB",
+  "background_color": "#EDF3FA",
+  "theme_color": "#1657C9",
   "lang": "es"
 }

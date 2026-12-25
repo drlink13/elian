@@ -100,11 +100,12 @@
 
   function computeUpcomingAlerts(data, now = new Date()) {
     const nowMs = now.getTime();
+    const todayKey = getDateKey(now);
     const alerts = [];
     const settings = data.settings || {};
     const windowMin = Number(settings.alertWindowMinutes || 60);
 
-    // 1. Alerta automática de próxima leche / fórmula
+    // 1. Alerta automática de próxima leche / fórmula (todo el día)
     if (settings.feedReminderEnabled) {
       const feedings = (data.logs || [])
         .filter((l) => l.type === 'feeding')
@@ -114,10 +115,12 @@
         const lastFeed = feedings[0];
         const hours = Number(settings.feedReminderHours || 3);
         const nextMs = new Date(lastFeed.timestamp).getTime() + hours * 60 * 60 * 1000;
+        const nextDate = new Date(nextMs);
         const diffMin = Math.round((nextMs - nowMs) / 60000);
         const label = settings.feedReminderLabel || 'tomar leche';
 
-        if (diffMin <= Math.max(windowMin, 180)) {
+        // Mostrar si está vencida, es hoy, o cae dentro de la ventana de anticipación (ej. madrugada siguiente)
+        if (diffMin < 0 || getDateKey(nextDate) === todayKey || diffMin <= windowMin) {
           let title;
           let severity = 'info';
           if (diffMin < -1) {
@@ -135,7 +138,7 @@
             id: 'auto_feeding_next',
             kind: 'feeding',
             title,
-            subtitle: `Hora estimada ${formatTime(new Date(nextMs))} (cada ${hours} h desde las ${formatTime(
+            subtitle: `Hora estimada ${formatTime(nextDate)} (cada ${hours} h desde las ${formatTime(
               lastFeed.timestamp
             )})`,
             diffMin,
@@ -148,23 +151,21 @@
       }
     }
 
-    // 2. Dosis pendientes de indicaciones médicas / horarios calculados
+    // 2. Todas las dosis pendientes de indicaciones de hoy (y vencidas o inminentes de mañana)
     for (const sched of data.schedules || []) {
       const pendingDoses = (sched.doses || [])
         .filter((d) => d.status === 'pending')
         .sort((a, b) => new Date(a.scheduledISO).getTime() - new Date(b.scheduledISO).getTime());
 
-      let includedForThisSchedule = 0;
       for (const dose of pendingDoses) {
         const schedMs = new Date(dose.scheduledISO).getTime();
         const diffMin = Math.round((schedMs - nowMs) / 60000);
 
+        const isToday = getDateKey(dose.scheduledISO) === todayKey;
         const isOverdue = diffMin < 0 && diffMin >= -720;
-        const isInWindow = diffMin >= 0 && diffMin <= windowMin;
-        const isNextSoon = includedForThisSchedule === 0 && diffMin > windowMin && diffMin <= 240;
+        const isImminentNextDay = diffMin >= 0 && diffMin <= windowMin;
 
-        if (isOverdue || isInWindow || isNextSoon) {
-          includedForThisSchedule++;
+        if (isToday || isOverdue || isImminentNextDay) {
           const doseInfo = sched.dosage ? ` (${sched.dosage})` : '';
           let title;
           let severity = 'info';
@@ -199,41 +200,38 @@
       }
     }
 
-    // 3. Recordatorios diarios fijos
-    const todayKey = getDateKey(now);
+    // 3. Todos los recordatorios diarios fijos pendientes de todo el día
     for (const rem of settings.fixedReminders || []) {
       if (!rem.time || rem.lastCompletedDate === todayKey) continue;
       const targetDate = combineDateTime(todayKey, rem.time);
       const targetMs = targetDate.getTime();
       const diffMin = Math.round((targetMs - nowMs) / 60000);
 
-      if (diffMin >= -240 && diffMin <= Math.max(windowMin, 120)) {
-        let title;
-        let severity = 'info';
-        if (diffMin < -1) {
-          title = `Pendiente hace ${formatDurationEs(diffMin)}: ${rem.title}`;
-          severity = 'urgent';
-        } else if (diffMin <= 0) {
-          title = `Ahora: ${rem.title}`;
-          severity = 'urgent';
-        } else {
-          title = `En ${formatDurationEs(diffMin)}: ${rem.title}`;
-          severity = diffMin <= 25 ? 'soon' : 'info';
-        }
-
-        alerts.push({
-          id: `rem_${rem.id}`,
-          kind: 'reminder',
-          title,
-          subtitle: `Recordatorio diario · ${rem.time}`,
-          diffMin,
-          targetMs,
-          severity,
-          actionType: 'complete-reminder',
-          actionLabel: 'Listo',
-          reminderId: rem.id,
-        });
+      let title;
+      let severity = 'info';
+      if (diffMin < -1) {
+        title = `Pendiente hace ${formatDurationEs(diffMin)}: ${rem.title}`;
+        severity = 'urgent';
+      } else if (diffMin <= 0) {
+        title = `Ahora: ${rem.title}`;
+        severity = 'urgent';
+      } else {
+        title = `En ${formatDurationEs(diffMin)}: ${rem.title}`;
+        severity = diffMin <= 25 ? 'soon' : 'info';
       }
+
+      alerts.push({
+        id: `rem_${rem.id}`,
+        kind: 'reminder',
+        title,
+        subtitle: `Recordatorio diario · ${rem.time}`,
+        diffMin,
+        targetMs,
+        severity,
+        actionType: 'complete-reminder',
+        actionLabel: 'Listo',
+        reminderId: rem.id,
+      });
     }
 
     alerts.sort((a, b) => a.diffMin - b.diffMin);

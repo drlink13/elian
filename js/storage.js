@@ -143,6 +143,9 @@
       poop: Boolean(row.poop),
       poopDetail: row.poop_detail || '',
       routineType: row.routine_type || null,
+      sleepEndAt: row.sleep_end_at || null,
+      sleepMinutes: row.sleep_minutes != null ? Number(row.sleep_minutes) : null,
+      sleepQuality: row.sleep_quality || '',
       timestamp: row.occurred_at,
       note: row.note || '',
       caregiver: row.caregiver_name || '',
@@ -285,6 +288,9 @@
       gas_burp: entry.type === 'gas' ? Boolean(entry.burp) : false,
       gas_fart: entry.type === 'gas' ? Boolean(entry.gas) : false,
       routine_type: entry.routineType || null,
+      sleep_end_at: entry.type === 'sleep' ? entry.sleepEndAt || null : null,
+      sleep_minutes: entry.type === 'sleep' ? Number(entry.sleepMinutes || 0) : null,
+      sleep_quality: entry.type === 'sleep' ? entry.sleepQuality || null : null,
       note: entry.note || '',
       occurred_at: entry.timestamp,
       caregiver_name: entry.caregiver,
@@ -303,6 +309,9 @@
     if (patch.note !== undefined) dbPatch.note = patch.note;
     if (patch.burp !== undefined) dbPatch.burp = patch.burp;
     if (patch.gas !== undefined) dbPatch.gas = patch.gas;
+    if (patch.sleepEndAt !== undefined) dbPatch.sleep_end_at = patch.sleepEndAt;
+    if (patch.sleepMinutes !== undefined) dbPatch.sleep_minutes = Number(patch.sleepMinutes || 0);
+    if (patch.sleepQuality !== undefined) dbPatch.sleep_quality = patch.sleepQuality || null;
     if (patch.caregiver !== undefined) dbPatch.caregiver_name = patch.caregiver;
 
     const { error } = await sb.from('care_logs').update(dbPatch).eq('id', logId);

@@ -1,15 +1,11 @@
 # Elian — Bitácora Compartida de Cuidado
 
-Aplicación web mobile-first con temática azul diseñada exclusivamente para el cuidado diario compartido de **Elian**.
+Aplicación web mobile-first con temática azul sincronizada en tiempo real con **Supabase** para el cuidado diario compartido de **Elian**.
 
 ## Características
 
-- **Bitácora única para Elian**: Todos los cuidadores comparten los mismos registros, rutina diaria, indicaciones médicas y alertas.
-- **Acceso cerrado gestionado por el administrador**: Sin registro público. El administrador crea, activa/desactiva, elimina y actualiza contraseñas de los cuidadores desde la pestaña **Gestión**.
-- **Diseño móvil limpio y profesional**: Sin emojis ni iconos decorativos; navegación inferior fija, modales tipo bottom-sheet, botones táctiles amplios y modo noche azul marino.
+- **Sincronización compartida en tiempo real (Supabase + Postgres + Realtime)**: Todos los cuidadores desde distintos celulares ven y registran sobre la misma bitácora de Elian al instante.
+- **Acceso cerrado gestionado por el administrador**: Sin registro público. Autenticación mediante usuario corto y contraseña respaldada por Supabase Auth y Row Level Security (RLS). Solo el administrador puede crear, desactivar, eliminar usuarios o cambiar contraseñas desde la pestaña **Gestión**.
+- **Diseño móvil limpio y profesional**: Sin emojis ni iconos decorativos, navegación inferior fija, modales tipo hoja inferior y modo noche azul marino.
 - **Alertas al iniciar sesión y en vivo**: Notifica eventos atrasados y próximos (ej. *"En 20 minutos debe tomar fórmula"*, *"En 20 minutos debe tomar leche"*, *"Toca pastilla"*).
-- **Registro rápido con hora actual o editable**:
-  - Alimentación (fórmula, leche materna, leche extraída, papilla, agua) con seguimiento de **chanchos** y **peos** editables en un toque.
-  - Pañal (pipí, caca o ambos).
-  - Rutina diaria de **baño diario** y **aseo diario**.
-- **Indicaciones médicas calculadas**: Calcula automáticamente todas las tomas según frecuencia (ej. cada 4 horas desde las 03:00) y registra si cada dosis fue tomada o no.
+- **Registro rápido con hora actual o editable**: Alimentación (con chanchos y peos editables en un toque), pañales (pipí/caca), baño diario, aseo diario e indicaciones médicas calculadas automáticamente.

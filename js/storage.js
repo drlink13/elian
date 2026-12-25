@@ -1,19 +1,24 @@
 // ==========================================================================
-// storage.js — Persistencia local, autenticación y datos de demostración
+// storage.js — Bitácora compartida única de Elian y gestión de usuarios (Admin)
 // ==========================================================================
 (function (global) {
   'use strict';
 
   const CB = (global.CuidadoBebe = global.CuidadoBebe || {});
-  const { uid, getDateKey, combineDateTime, generateDoses } = CB.schedule;
+  const { uid } = CB.schedule;
 
-  const ACCOUNTS_KEY = 'cuidado_bebe_accounts_v1';
-  const SESSION_KEY = 'cuidado_bebe_session_v1';
-  const DATA_PREFIX = 'cuidado_bebe_data_v1_';
+  const USERS_KEY = 'elian_users_v2';
+  const SESSION_KEY = 'elian_session_v2';
+  const SHARED_DATA_KEY = 'elian_shared_data_v2';
+  const THEME_KEY = 'elian_theme_v2';
 
-  // Hash SHA-256 con respaldo seguro para contextos file:// sin crypto.subtle
+  // Perfil fijo y único del bebé
+  const BABY_PROFILE = Object.freeze({
+    name: 'Elian',
+  });
+
   async function hashPassword(password) {
-    const text = `cb_salt_v1::${password}`;
+    const text = `elian_salt_v2::${password}`;
     if (typeof crypto !== 'undefined' && crypto.subtle) {
       const encoded = new TextEncoder().encode(text);
       const buffer = await crypto.subtle.digest('SHA-256', encoded);
@@ -33,20 +38,40 @@
     return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
   }
 
-  function getAccounts() {
+  function getUsers() {
     try {
-      return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '[]');
+      const parsed = JSON.parse(localStorage.getItem(USERS_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
       return [];
     }
   }
 
-  function saveAccounts(accounts) {
-    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+  function saveUsers(users) {
+    localStorage.setItem(USERS_KEY, JSON.stringify(users));
   }
 
-  function getDefaultData() {
+  // Garantiza la existencia del Administrador inicial (admin / elian2026)
+  async function ensureInitialAdmin() {
+    const users = getUsers();
+    if (users.length === 0) {
+      const adminHash = await hashPassword('elian2026');
+      const initialAdmin = {
+        id: 'usr_admin_elian',
+        username: 'admin',
+        name: 'Administrador',
+        role: 'admin',
+        active: true,
+        passwordHash: adminHash,
+        createdAt: new Date().toISOString(),
+      };
+      saveUsers([initialAdmin]);
+    }
+  }
+
+  function getDefaultSharedData() {
     return {
+      baby: BABY_PROFILE.name,
       logs: [],
       dailyRoutine: {},
       schedules: [],
@@ -56,18 +81,18 @@
         feedReminderHours: 3,
         alertWindowMinutes: 60,
         fixedReminders: [],
-        theme: 'day',
       },
     };
   }
 
-  function loadAccountData(accountId) {
+  function loadSharedData() {
     try {
-      const raw = localStorage.getItem(`${DATA_PREFIX}${accountId}`);
-      if (!raw) return getDefaultData();
+      const raw = localStorage.getItem(SHARED_DATA_KEY);
+      if (!raw) return getDefaultSharedData();
       const parsed = JSON.parse(raw);
-      const defaults = getDefaultData();
+      const defaults = getDefaultSharedData();
       return {
+        baby: BABY_PROFILE.name,
         logs: Array.isArray(parsed.logs) ? parsed.logs : [],
         dailyRoutine: parsed.dailyRoutine && typeof parsed.dailyRoutine === 'object' ? parsed.dailyRoutine : {},
         schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
@@ -80,12 +105,12 @@
         },
       };
     } catch {
-      return getDefaultData();
+      return getDefaultSharedData();
     }
   }
 
-  function saveAccountData(accountId, data) {
-    localStorage.setItem(`${DATA_PREFIX}${accountId}`, JSON.stringify(data));
+  function saveSharedData(data) {
+    localStorage.setItem(SHARED_DATA_KEY, JSON.stringify(data));
   }
 
   function ensureDayRoutine(data, dateKey) {
@@ -109,10 +134,18 @@
     return data.dailyRoutine[dateKey];
   }
 
-  function setSession(accountId) {
+  function getSavedTheme() {
+    return localStorage.getItem(THEME_KEY) === 'night' ? 'night' : 'day';
+  }
+
+  function saveTheme(theme) {
+    localStorage.setItem(THEME_KEY, theme === 'night' ? 'night' : 'day');
+  }
+
+  function setSession(userId) {
     localStorage.setItem(
       SESSION_KEY,
-      JSON.stringify({ accountId, loggedAt: new Date().toISOString() })
+      JSON.stringify({ userId, loggedAt: new Date().toISOString() })
     );
   }
 
@@ -120,216 +153,135 @@
     localStorage.removeItem(SESSION_KEY);
   }
 
-  function getActiveAccount() {
+  function getActiveUser() {
     try {
       const session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-      if (!session?.accountId) return null;
-      return getAccounts().find((a) => a.id === session.accountId) || null;
+      if (!session?.userId) return null;
+      const user = getUsers().find((u) => u.id === session.userId);
+      if (!user || !user.active) return null;
+      return user;
     } catch {
       return null;
     }
   }
 
-  async function registerAccount({ name, babyName, babyDob, email, password }) {
-    const normalizedEmail = email.trim().toLowerCase();
-    const accounts = getAccounts();
-    if (accounts.some((a) => a.email === normalizedEmail)) {
-      throw new Error('Ya existe una cuenta registrada con ese correo o usuario.');
+  async function loginUser(username, password) {
+    await ensureInitialAdmin();
+    const normalized = String(username || '').trim().toLowerCase();
+    const user = getUsers().find((u) => u.username === normalized);
+    if (!user) {
+      throw new Error('Usuario o contraseña incorrectos.');
     }
-    const passwordHash = await hashPassword(password);
-    const account = {
-      id: uid('acc'),
-      email: normalizedEmail,
-      name: name.trim(),
-      babyName: babyName.trim(),
-      babyDob: babyDob || '',
-      passwordHash,
-      createdAt: new Date().toISOString(),
-    };
-    accounts.push(account);
-    saveAccounts(accounts);
-    saveAccountData(account.id, getDefaultData());
-    setSession(account.id);
-    return account;
-  }
-
-  async function loginAccount(email, password) {
-    const normalizedEmail = email.trim().toLowerCase();
-    const accounts = getAccounts();
-    const account = accounts.find((a) => a.email === normalizedEmail);
-    if (!account) {
-      throw new Error('No encontramos una cuenta con ese correo o usuario.');
+    if (!user.active) {
+      throw new Error('Este usuario está desactivado. Consulta al administrador.');
     }
     const hash = await hashPassword(password);
-    if (account.passwordHash !== hash) {
-      throw new Error('Contraseña incorrecta. Intenta nuevamente.');
+    if (user.passwordHash !== hash) {
+      throw new Error('Usuario o contraseña incorrectos.');
     }
-    setSession(account.id);
-    return account;
+    setSession(user.id);
+    return user;
   }
 
-  function updateAccountProfile(accountId, { name, babyName, babyDob }) {
-    const accounts = getAccounts();
-    const idx = accounts.findIndex((a) => a.id === accountId);
-    if (idx === -1) return null;
-    accounts[idx] = {
-      ...accounts[idx],
-      name: name.trim(),
-      babyName: babyName.trim(),
-      babyDob: babyDob || '',
+  // Operaciones exclusivas de Administrador
+  async function createUserByAdmin(actingUser, { name, username, password, role }) {
+    if (!actingUser || actingUser.role !== 'admin') {
+      throw new Error('Solo el administrador puede crear usuarios.');
+    }
+    const normalized = String(username || '').trim().toLowerCase();
+    if (!normalized || normalized.length < 2) {
+      throw new Error('Ingresa un nombre de usuario válido.');
+    }
+    if (!password || password.length < 4) {
+      throw new Error('La contraseña debe tener al menos 4 caracteres.');
+    }
+    const users = getUsers();
+    if (users.some((u) => u.username === normalized)) {
+      throw new Error('Ese usuario ya existe.');
+    }
+    const user = {
+      id: uid('usr'),
+      username: normalized,
+      name: String(name || '').trim(),
+      role: role === 'admin' ? 'admin' : 'caregiver',
+      active: true,
+      passwordHash: await hashPassword(password),
+      createdAt: new Date().toISOString(),
     };
-    saveAccounts(accounts);
-    return accounts[idx];
+    users.push(user);
+    saveUsers(users);
+    return user;
   }
 
-  async function loginDemoAccount() {
-    const demoEmail = 'demo@cuidadobebe.app';
-    const accounts = getAccounts();
-    let demo = accounts.find((a) => a.email === demoEmail);
-    if (!demo) {
-      const dob = new Date();
-      dob.setMonth(dob.getMonth() - 4);
-      demo = {
-        id: 'acc_demo_bebe',
-        email: demoEmail,
-        name: 'Mamá (Demo)',
-        babyName: 'Mateo',
-        babyDob: getDateKey(dob),
-        passwordHash: await hashPassword('demo1234'),
-        createdAt: new Date().toISOString(),
-      };
-      accounts.push(demo);
-      saveAccounts(accounts);
+  async function changeUserPasswordByAdmin(actingUser, targetUserId, newPassword) {
+    if (!actingUser || actingUser.role !== 'admin') {
+      throw new Error('Solo el administrador puede cambiar contraseñas.');
     }
+    if (!newPassword || newPassword.length < 4) {
+      throw new Error('La contraseña debe tener al menos 4 caracteres.');
+    }
+    const users = getUsers();
+    const target = users.find((u) => u.id === targetUserId);
+    if (!target) throw new Error('Usuario no encontrado.');
+    target.passwordHash = await hashPassword(newPassword);
+    saveUsers(users);
+    return target;
+  }
 
-    const now = new Date();
-    const todayKey = getDateKey(now);
+  function toggleUserActiveByAdmin(actingUser, targetUserId) {
+    if (!actingUser || actingUser.role !== 'admin') {
+      throw new Error('Solo el administrador puede modificar usuarios.');
+    }
+    const users = getUsers();
+    const target = users.find((u) => u.id === targetUserId);
+    if (!target) throw new Error('Usuario no encontrado.');
 
-    // Última fórmula hace 2h 40m -> alerta exacta "En 20 minutos debe tomar fórmula"
-    const lastFeed = new Date(now.getTime() - (2 * 60 + 40) * 60 * 1000);
-    const earlierFeed = new Date(now.getTime() - (5 * 60 + 45) * 60 * 1000);
-    const lastDiaper = new Date(now.getTime() - 95 * 60 * 1000);
-
-    // Ejemplo del usuario: pastilla cada 4 horas empezando a las 03:00
-    const start3am = combineDateTime(todayKey, '03:00');
-    const rawDoses = generateDoses(start3am.toISOString(), 4, 'days', 1);
-    const doses = rawDoses.map((d) => {
-      const dTime = new Date(d.scheduledISO).getTime();
-      if (dTime < now.getTime() - 45 * 60 * 1000) {
-        return {
-          ...d,
-          status: 'taken',
-          actualISO: new Date(dTime + 3 * 60 * 1000).toISOString(),
-          caregiver: 'Mamá (Demo)',
-        };
+    if (target.role === 'admin' && target.active) {
+      const otherActiveAdmins = users.filter((u) => u.role === 'admin' && u.active && u.id !== target.id);
+      if (otherActiveAdmins.length === 0) {
+        throw new Error('Debe permanecer al menos un administrador activo.');
       }
-      return d;
-    });
+    }
+    target.active = !target.active;
+    saveUsers(users);
+    return target;
+  }
 
-    const soonRemDate = new Date(now.getTime() + 35 * 60 * 1000);
-    const soonRemTime = `${String(soonRemDate.getHours()).padStart(2, '0')}:${String(
-      soonRemDate.getMinutes()
-    ).padStart(2, '0')}`;
-
-    const demoData = {
-      logs: [
-        {
-          id: uid('log'),
-          type: 'feeding',
-          subType: 'formula',
-          amount: '120 ml',
-          burp: 'yes',
-          gas: 'pending',
-          timestamp: lastFeed.toISOString(),
-          note: 'Tomó muy bien, falta confirmar si se tiró peos.',
-          caregiver: 'Mamá (Demo)',
-        },
-        {
-          id: uid('log'),
-          type: 'diaper',
-          pee: true,
-          poop: true,
-          poopDetail: 'Normal / blanda',
-          timestamp: lastDiaper.toISOString(),
-          note: 'Cambio completo con crema.',
-          caregiver: 'Papá',
-        },
-        {
-          id: uid('log'),
-          type: 'feeding',
-          subType: 'pecho',
-          amount: '15 min',
-          burp: 'yes',
-          gas: 'yes',
-          timestamp: earlierFeed.toISOString(),
-          note: 'Se tiró chanchos y peos sin molestia.',
-          caregiver: 'Mamá (Demo)',
-        },
-      ],
-      dailyRoutine: {
-        [todayKey]: {
-          bath: { done: false, timestamp: null, note: '' },
-          hygiene: {
-            done: true,
-            timestamp: new Date(now.getTime() - 120 * 60 * 1000).toISOString(),
-            note: 'Carita, ropa limpia y cremita.',
-            items: {
-              face: true,
-              clothes: true,
-              cream: true,
-              nose: false,
-              nails: false,
-            },
-          },
-        },
-      },
-      schedules: [
-        {
-          id: uid('sched'),
-          name: 'Pastilla indicada (cada 4h)',
-          category: 'medication',
-          dosage: '1/2 pastilla disuelta',
-          intervalHours: 4,
-          startISO: start3am.toISOString(),
-          durationMode: 'days',
-          durationValue: 1,
-          notes: 'Indicación médica: dar cada 4 horas desde las 03:00.',
-          createdBy: 'Mamá (Demo)',
-          doses,
-        },
-      ],
-      settings: {
-        feedReminderEnabled: true,
-        feedReminderLabel: 'tomar fórmula',
-        feedReminderHours: 3,
-        alertWindowMinutes: 60,
-        fixedReminders: [
-          {
-            id: uid('rem'),
-            title: 'Tomar leche / refuerzo',
-            time: soonRemTime,
-            lastCompletedDate: null,
-          },
-        ],
-        theme: 'day',
-      },
-    };
-
-    saveAccountData(demo.id, demoData);
-    setSession(demo.id);
-    return demo;
+  function deleteUserByAdmin(actingUser, targetUserId) {
+    if (!actingUser || actingUser.role !== 'admin') {
+      throw new Error('Solo el administrador puede eliminar usuarios.');
+    }
+    const users = getUsers();
+    const target = users.find((u) => u.id === targetUserId);
+    if (!target) throw new Error('Usuario no encontrado.');
+    if (target.id === actingUser.id) {
+      throw new Error('No puedes eliminar tu propia sesión activa.');
+    }
+    if (target.role === 'admin') {
+      const otherAdmins = users.filter((u) => u.role === 'admin' && u.active && u.id !== target.id);
+      if (otherAdmins.length === 0) {
+        throw new Error('Debe existir al menos un administrador activo.');
+      }
+    }
+    saveUsers(users.filter((u) => u.id !== targetUserId));
   }
 
   CB.storage = {
-    getDefaultData,
-    loadAccountData,
-    saveAccountData,
+    BABY_PROFILE,
+    ensureInitialAdmin,
+    getUsers,
+    saveUsers,
+    loadSharedData,
+    saveSharedData,
     ensureDayRoutine,
-    registerAccount,
-    loginAccount,
-    loginDemoAccount,
-    updateAccountProfile,
+    getSavedTheme,
+    saveTheme,
+    loginUser,
     clearSession,
-    getActiveAccount,
+    getActiveUser,
+    createUserByAdmin,
+    changeUserPasswordByAdmin,
+    toggleUserActiveByAdmin,
+    deleteUserByAdmin,
   };
 })(window);

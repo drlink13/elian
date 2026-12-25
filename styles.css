@@ -688,17 +688,16 @@ button {
   border: 1px solid var(--border-hairline);
   border-left: 4px solid var(--cat-feeding);
   border-radius: var(--radius-md);
-  padding: 13px 13px;
-  min-height: 76px;
+  padding: 12px 12px;
+  min-height: 78px;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
+  align-items: center;
+  gap: 11px;
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
 }
 
 .action-tile:active {
-  transform: scale(0.985);
+  transform: scale(0.98);
 }
 
 .action-tile:hover {
@@ -706,26 +705,68 @@ button {
   border-color: var(--border-strong);
 }
 
+.quick-icon-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.action-tile.cat-diaper .quick-icon-badge { background: rgba(2, 132, 199, 0.14); border-color: rgba(2, 132, 199, 0.3); }
+.action-tile.cat-sleep .quick-icon-badge { background: rgba(30, 64, 175, 0.14); border-color: rgba(30, 64, 175, 0.3); }
+.action-tile.cat-gas .quick-icon-badge { background: rgba(79, 70, 229, 0.14); border-color: rgba(79, 70, 229, 0.3); }
+.action-tile.cat-med .quick-icon-badge { background: rgba(29, 78, 216, 0.14); border-color: rgba(29, 78, 216, 0.3); }
+.action-tile.cat-photo .quick-icon-badge { background: rgba(13, 148, 136, 0.14); border-color: rgba(13, 148, 136, 0.3); }
+
+.action-tile-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .action-tile.cat-diaper { border-left-color: var(--cat-diaper); }
 .action-tile.cat-gas { border-left-color: var(--cat-gas); }
 .action-tile.cat-med { border-left-color: var(--cat-med); }
 .action-tile.cat-sleep { border-left-color: var(--cat-sleep); }
-.action-tile.cat-photo { border-left-color: var(--blue-500); }
-
-.action-tile.full-span {
-  grid-column: 1 / -1;
-  min-height: 62px;
-}
+.action-tile.cat-photo { border-left-color: var(--cat-routine); }
 
 .action-tile strong {
-  font-size: 0.93rem;
+  font-size: 0.9rem;
   font-weight: 800;
   color: var(--text-primary);
 }
 
 .action-tile span {
-  font-size: 0.77rem;
+  font-size: 0.74rem;
   color: var(--text-secondary);
+  line-height: 1.25;
+}
+
+.pending-post-feed {
+  border-left: 4px solid var(--warning);
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+}
+
+.pending-post-feed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  flex-wrap: wrap;
+}
+
+.pending-post-feed-row + .pending-post-feed-row {
+  border-top: 1px solid var(--warning-border);
 }
 
 /* Rutina Diaria (Baño y Aseo) */
@@ -1184,14 +1225,20 @@ button {
 }
 
 .gas-pill {
-  min-height: 30px;
+  min-height: 32px;
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
   color: var(--text-secondary);
   border-radius: var(--radius-pill);
-  padding: 3px 10px;
-  font-size: 0.75rem;
+  padding: 4px 11px;
+  font-size: 0.77rem;
   font-weight: 700;
+}
+
+.gas-pill.pending {
+  background: var(--warning-bg);
+  color: var(--warning);
+  border: 1px dashed var(--warning-border);
 }
 
 .gas-pill.yes {

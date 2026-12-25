@@ -346,6 +346,7 @@
     $('sched-mode-single').classList.toggle('active', isSingle);
     $('sched-repeat-fields').classList.toggle('hidden', isSingle);
     $('sched-duration-row').classList.toggle('hidden', isSingle);
+    $('sched-interval').required = !isSingle;
     $('sched-date-label').textContent = isSingle ? 'Fecha del evento' : 'Fecha de inicio';
     $('sched-time-label').textContent = isSingle ? 'Hora del evento' : 'Hora de inicio';
 
@@ -1414,6 +1415,7 @@
     const isPermanent = !isSingle && mode === 'permanent';
     const valWrap = $('sched-duration-value-wrap');
     if (valWrap) valWrap.classList.toggle('hidden', isPermanent);
+    $('sched-duration-value').required = !isSingle && !isPermanent;
     const val = isSingle ? 1 : isPermanent ? 7 : Number($('sched-duration-value').value || 1);
 
     $('sched-duration-label').textContent = mode === 'count' ? 'Cantidad de tomas' : 'Cantidad de días';
@@ -2047,6 +2049,12 @@
 
     // Delegación global de clics
     document.addEventListener('click', async (e) => {
+      const schedModeBtn = e.target.closest('[data-sched-mode]');
+      if (schedModeBtn) {
+        setScheduleFormMode(schedModeBtn.dataset.schedMode);
+        return;
+      }
+
       const alertBtn = e.target.closest('[data-alert-action]');
       if (alertBtn) {
         await handleAlertAction(alertBtn);
@@ -2256,11 +2264,6 @@
         btn.disabled = false;
         btn.textContent = 'Crear usuario';
       }
-    });
-
-    // Indicaciones médicas y eventos futuros
-    document.querySelectorAll('[data-sched-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => setScheduleFormMode(btn.dataset.schedMode));
     });
 
     // Selección múltiple de cuándo notificar (indicaciones, alimentación, recordatorios diarios)

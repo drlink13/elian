@@ -152,12 +152,13 @@
   async function fetchAllSharedData() {
     const sb = getClient();
 
-    const [logsRes, routinesRes, schedsRes, dosesRes, settingsRes] = await Promise.all([
+    const [logsRes, routinesRes, schedsRes, dosesRes, settingsRes, photosRes] = await Promise.all([
       sb.from('care_logs').select('*').order('occurred_at', { ascending: false }).limit(500),
       sb.from('daily_routines').select('*'),
       sb.from('care_schedules').select('*').order('created_at', { ascending: false }),
       sb.from('care_doses').select('*').order('dose_index', { ascending: true }),
       sb.from('elian_settings').select('*').eq('id', 1).maybeSingle(),
+      sb.from('elian_photos').select('*').order('taken_at', { ascending: false }).limit(200),
     ]);
 
     if (logsRes.error) throw new Error(logsRes.error.message);
@@ -165,6 +166,7 @@
     if (schedsRes.error) throw new Error(schedsRes.error.message);
     if (dosesRes.error) throw new Error(dosesRes.error.message);
     if (settingsRes.error) throw new Error(settingsRes.error.message);
+    if (photosRes.error) throw new Error(photosRes.error.message);
 
     const dailyRoutine = {};
     for (const r of routinesRes.data || []) {
@@ -217,12 +219,26 @@
       doses: dosesBySched[s.id] || [],
     }));
 
+    const photos = (photosRes.data || []).map((p) => ({
+      id: p.id,
+      logId: p.log_id || null,
+      category: p.category || 'recuerdo',
+      caption: p.caption || '',
+      driveFileId: p.drive_file_id,
+      fileName: p.drive_file_name,
+      webViewLink: p.drive_web_url || '',
+      thumbDataUrl: p.thumb_data_url || '',
+      takenAt: p.taken_at,
+      caregiver: p.caregiver_name || '',
+    }));
+
     const st = settingsRes.data || {};
     return {
       baby: BABY_PROFILE.name,
       logs: (logsRes.data || []).map(mapLogRow),
       dailyRoutine,
       schedules,
+      photos,
       settings: {
         feedReminderEnabled: st.feed_reminder_enabled !== undefined ? Boolean(st.feed_reminder_enabled) : true,
         feedReminderLabel: st.feed_reminder_label || 'tomar leche',
@@ -389,6 +405,7 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'care_doses' }, trigger)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'elian_settings' }, trigger)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'caregivers' }, trigger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'elian_photos' }, trigger)
       .subscribe();
 
     return () => {
@@ -457,6 +474,113 @@
     await invokeAdminAction({ action: 'delete', userId: targetUserId });
   }
 
+  // ==========================================================================
+  // Fotos de Elian en Google Drive (vía Edge Function segura drive-photos)
+  // ==========================================================================
+  async function invokeDriveAction(payload) {
+    const sb = getClient();
+    const { data: sessionData } = await sb.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) throw new Error('Sesión expirada. Vuelve a iniciar sesión.');
+
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/drive-photos`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(json.error || 'No se pudo completar la operación con Google Drive.');
+    }
+    return json;
+  }
+
+  function loadImageFromFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('No se pudo leer la imagen seleccionada.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Formato de imagen no válido.'));
+        img.onload = () => resolve(img);
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderResizedDataUrl(img, maxSide, quality) {
+    let w = img.naturalWidth || img.width;
+    let h = img.naturalHeight || img.height;
+    if (w > maxSide || h > maxSide) {
+      const ratio = Math.min(maxSide / w, maxSide / h);
+      w = Math.max(1, Math.round(w * ratio));
+      h = Math.max(1, Math.round(h * ratio));
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    return canvas.toDataURL('image/jpeg', quality);
+  }
+
+  async function compressImageFile(file) {
+    const img = await loadImageFromFile(file);
+    const fullDataUrl = renderResizedDataUrl(img, 1600, 0.82);
+    const thumbDataUrl = renderResizedDataUrl(img, 380, 0.72);
+    const base64 = fullDataUrl.split(',')[1] || '';
+    return { base64, mimeType: 'image/jpeg', thumbDataUrl };
+  }
+
+  async function getDriveStatus() {
+    return await invokeDriveAction({ action: 'status' });
+  }
+
+  async function getDriveAdminSetup() {
+    return await invokeDriveAction({ action: 'admin_get_setup' });
+  }
+
+  async function saveDriveAdminConfig(webhookUrl) {
+    return await invokeDriveAction({ action: 'admin_save_config', webhookUrl });
+  }
+
+  async function uploadPhotoToDrive({ file, category, caption, logId, takenAt }) {
+    const { base64, mimeType, thumbDataUrl } = await compressImageFile(file);
+    const d = takenAt ? new Date(takenAt) : new Date();
+    const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}-${String(d.getMinutes()).padStart(2, '0')}`;
+    const safeCat = String(category || 'recuerdo').replace(/[^a-z0-9_-]/gi, '');
+    const fileName = `Elian_${stamp}_${safeCat}.jpg`;
+
+    const res = await invokeDriveAction({
+      action: 'upload',
+      base64,
+      mimeType,
+      fileName,
+      thumbDataUrl,
+      category: category || 'recuerdo',
+      caption: caption || '',
+      logId: logId || null,
+      takenAt: d.toISOString(),
+    });
+    return res.photo;
+  }
+
+  async function getFullPhotoFromDrive(photoId) {
+    return await invokeDriveAction({ action: 'get_full', photoId });
+  }
+
+  async function deletePhotoFromDrive(photoId) {
+    return await invokeDriveAction({ action: 'delete', photoId });
+  }
+
   CB.storage = {
     BABY_PROFILE,
     ensureDayRoutine,
@@ -480,5 +604,11 @@
     changeUserPasswordByAdmin,
     toggleUserActiveByAdmin,
     deleteUserByAdmin,
+    getDriveStatus,
+    getDriveAdminSetup,
+    saveDriveAdminConfig,
+    uploadPhotoToDrive,
+    getFullPhotoFromDrive,
+    deletePhotoFromDrive,
   };
 })(window);

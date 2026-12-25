@@ -312,12 +312,11 @@
 
     const listEl = $('live-alerts-list');
     if (alerts.length === 0) {
-      listEl.innerHTML = `<div class="alert-empty">Sin eventos atrasados ni próximos por ahora.</div>`;
+      listEl.innerHTML = `<div class="alert-empty">Sin eventos pendientes por el resto del día.</div>`;
       return;
     }
 
     listEl.innerHTML = alerts
-      .slice(0, 5)
       .map(
         (a) => `
         <div class="alert-row ${a.severity}">

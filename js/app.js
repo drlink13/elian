@@ -516,7 +516,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-20');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-21');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -715,6 +715,7 @@
             scheduleId: a.scheduleId || '',
             doseId: a.doseId || '',
             reminderId: a.reminderId || '',
+            reminderDateKey: a.reminderDateKey || '',
             title: a.title,
           },
           actions: [
@@ -735,7 +736,10 @@
     } else if (payload.actionType === 'complete-reminder' && payload.reminderId) {
       const rem = (state.data.settings.fixedReminders || []).find((r) => r.id === payload.reminderId);
       if (rem) {
-        rem.lastCompletedDate = getDateKey(new Date());
+        const targetKey = payload.reminderDateKey || getDateKey(new Date());
+        if (!rem.lastCompletedDate || targetKey >= rem.lastCompletedDate) {
+          rem.lastCompletedDate = targetKey;
+        }
         try {
           await updateSettings(state.data.settings);
           renderAll();
@@ -1254,6 +1258,7 @@
             data-schedule-id="${a.scheduleId || ''}"
             data-dose-id="${a.doseId || ''}"
             data-reminder-id="${a.reminderId || ''}"
+            data-reminder-date="${a.reminderDateKey || ''}"
           >${escapeHtml(a.actionLabel)}</button>
         </div>`
       )
@@ -1285,6 +1290,7 @@
             data-schedule-id="${a.scheduleId || ''}"
             data-dose-id="${a.doseId || ''}"
             data-reminder-id="${a.reminderId || ''}"
+            data-reminder-date="${a.reminderDateKey || ''}"
             data-from-modal="true"
           >${escapeHtml(a.actionLabel)}</button>
         </div>
@@ -1346,7 +1352,10 @@
     } else if (action === 'complete-reminder') {
       const rem = (state.data.settings.fixedReminders || []).find((r) => r.id === btn.dataset.reminderId);
       if (rem) {
-        rem.lastCompletedDate = getDateKey(new Date());
+        const targetKey = btn.dataset.reminderDate || getDateKey(new Date());
+        if (!rem.lastCompletedDate || targetKey >= rem.lastCompletedDate) {
+          rem.lastCompletedDate = targetKey;
+        }
         try {
           await updateSettings(state.data.settings);
           renderAll();
@@ -2787,8 +2796,28 @@
 
   function renderDashboardDoses() {
     const container = $('dashboard-doses-list');
-    const todayKey = getDateKey(new Date());
-    const items = getDosesForDate(todayKey);
+    const nowMs = Date.now();
+    const todayKey = getDateKey(new Date(nowMs));
+    const overdueLimitMs = 6 * 3600 * 1000;
+
+    const items = [];
+    for (const sched of state.data?.schedules || []) {
+      for (const dose of sched.doses || []) {
+        const schedMs = new Date(dose.scheduledISO).getTime();
+        const isToday = getDateKey(dose.scheduledISO) === todayKey;
+        const isPendingOverdueWithin6h =
+          dose.status === 'pending' && schedMs < nowMs && nowMs - schedMs <= overdueLimitMs;
+        const isStalePending =
+          dose.status === 'pending' && schedMs < nowMs && nowMs - schedMs > overdueLimitMs;
+
+        if ((isToday && !isStalePending) || isPendingOverdueWithin6h) {
+          items.push({ sched, dose });
+        }
+      }
+    }
+    items.sort(
+      (a, b) => new Date(a.dose.scheduledISO).getTime() - new Date(b.dose.scheduledISO).getTime()
+    );
 
     if (items.length === 0) {
       container.innerHTML = `
@@ -2799,7 +2828,6 @@
       return;
     }
 
-    const nowMs = Date.now();
     container.innerHTML = items.map(({ sched, dose }) => renderDoseCardHtml(sched, dose, nowMs, true)).join('');
   }
 
@@ -4494,10 +4522,14 @@
     container.innerHTML = schedules
       .map((sched) => {
         const isPermanent = sched.durationMode === 'permanent';
+        const overdueLimitMs = 6 * 3600 * 1000;
         const visibleDoses = isPermanent
           ? sched.doses.filter((d) => {
               const dk = getDateKey(d.scheduledISO);
-              return dk === todayKey || dk === tomorrowKey || (d.status === 'pending' && new Date(d.scheduledISO).getTime() < nowMs);
+              const sMs = new Date(d.scheduledISO).getTime();
+              const isOverdue6h = d.status === 'pending' && sMs < nowMs && nowMs - sMs <= overdueLimitMs;
+              const isStalePending = d.status === 'pending' && sMs < nowMs && nowMs - sMs > overdueLimitMs;
+              return isOverdue6h || ((dk === todayKey || dk === tomorrowKey) && !isStalePending);
             })
           : sched.doses;
 

@@ -71,6 +71,7 @@ self.addEventListener('push', (event) => {
       scheduleId: data.scheduleId || '',
       doseId: data.doseId || '',
       reminderId: data.reminderId || '',
+      reminderDateKey: data.reminderDateKey || '',
       title,
     },
   };
@@ -138,8 +139,11 @@ async function completeAlertInSupabase(data) {
     const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
       now.getDate()
     ).padStart(2, '0')}`;
+    const targetKey = data.reminderDateKey || todayKey;
     const updated = list.map((r) =>
-      r.id === data.reminderId ? { ...r, lastCompletedDate: todayKey } : r
+      r.id === data.reminderId && (!r.lastCompletedDate || targetKey >= r.lastCompletedDate)
+        ? { ...r, lastCompletedDate: targetKey }
+        : r
     );
     const patchRes = await fetch(`${SUPABASE_URL}/rest/v1/elian_settings?id=eq.1`, {
       method: 'PATCH',

@@ -140,13 +140,19 @@
     return doses;
   }
 
+  const OVERDUE_WINDOW_MIN = 360; // 6 horas hacia atrás sin importar si cambia el día
+
   function computeUpcomingAlerts(data, now = new Date()) {
     const nowMs = now.getTime();
     const todayKey = getDateKey(now);
+    const yesterday = new Date(nowMs - 86400000);
+    const yesterdayKey = getDateKey(yesterday);
+    const tomorrow = new Date(nowMs + 86400000);
+    const tomorrowKey = getDateKey(tomorrow);
     const alerts = [];
     const settings = data.settings || {};
 
-    // 1. Todas las dosis pendientes de hoy + eventos futuros dentro de su anticipación (ej. 1 día antes)
+    // 1. Dosis pendientes: atrasadas dentro de las últimas 6 horas (aunque sea de ayer) + próximas de hoy o dentro de anticipación
     for (const sched of data.schedules || []) {
       const schedOffsets = normalizeOffsets(sched.notifyOffsets, [30, 0]);
       const maxOff = schedOffsets[0] || 60;
@@ -158,11 +164,12 @@
         const schedMs = new Date(dose.scheduledISO).getTime();
         const diffMin = Math.round((schedMs - nowMs) / 60000);
 
-        const isToday = getDateKey(dose.scheduledISO) === todayKey;
-        const isOverdue = diffMin < 0 && diffMin >= -4320;
-        const isWithinAnticipation = diffMin >= 0 && diffMin <= Math.max(maxOff, 15);
+        const isOverdue = diffMin < 0 && diffMin >= -OVERDUE_WINDOW_MIN;
+        const isUpcoming =
+          diffMin >= 0 &&
+          (getDateKey(dose.scheduledISO) === todayKey || diffMin <= Math.max(maxOff, 120));
 
-        if (isToday || isOverdue || isWithinAnticipation) {
+        if (isOverdue || isUpcoming) {
           const doseInfo = sched.dosage ? ` (${sched.dosage})` : '';
           let title;
           let severity = 'info';
@@ -200,41 +207,56 @@
       }
     }
 
-    // 3. Todos los recordatorios diarios fijos pendientes de todo el día
+    // 2. Recordatorios diarios fijos: atrasados en las últimas 6 horas (cruza medianoche) + próximos de hoy/anticipación
+    const candidateDates = [yesterdayKey, todayKey, tomorrowKey];
     for (const rem of settings.fixedReminders || []) {
-      if (!rem.time || rem.lastCompletedDate === todayKey) continue;
-      const targetDate = combineDateTime(todayKey, rem.time);
-      const targetMs = targetDate.getTime();
-      const diffMin = Math.round((targetMs - nowMs) / 60000);
+      if (!rem.time) continue;
       const remOffsets = normalizeOffsets(rem.notifyOffsets, [60, 30, 0]);
+      const maxOff = remOffsets[0] || 60;
+      const lastDone = rem.lastCompletedDate || '';
 
-      let title;
-      let severity = 'info';
-      if (diffMin < -1) {
-        title = `Atrasado hace ${formatDurationEs(diffMin)}: ${rem.title}`;
-        severity = 'urgent';
-      } else if (diffMin <= 0) {
-        title = `Ahora: ${rem.title}`;
-        severity = 'urgent';
-      } else {
-        title = `En ${formatDurationEs(diffMin)}: ${rem.title}`;
-        severity = diffMin <= 15 ? 'soon' : 'info';
+      for (const dateKey of candidateDates) {
+        if (lastDone && lastDone >= dateKey) continue;
+        const targetDate = combineDateTime(dateKey, rem.time);
+        const targetMs = targetDate.getTime();
+        const diffMin = Math.round((targetMs - nowMs) / 60000);
+
+        const isOverdue = diffMin < 0 && diffMin >= -OVERDUE_WINDOW_MIN;
+        const isUpcoming =
+          diffMin >= 0 && (dateKey === todayKey || diffMin <= Math.max(maxOff, 120));
+
+        if (!isOverdue && !isUpcoming) continue;
+
+        let title;
+        let severity = 'info';
+        if (diffMin < -1) {
+          title = `Atrasado hace ${formatDurationEs(diffMin)}: ${rem.title}`;
+          severity = 'urgent';
+        } else if (diffMin <= 0) {
+          title = `Ahora: ${rem.title}`;
+          severity = 'urgent';
+        } else {
+          title = `En ${formatDurationEs(diffMin)}: ${rem.title}`;
+          severity = diffMin <= 15 ? 'soon' : 'info';
+        }
+
+        const dayPrefix = dateKey === todayKey ? 'Diario' : formatShortDate(targetDate);
+        alerts.push({
+          id: `rem_${rem.id}_${dateKey}`,
+          kind: 'reminder',
+          title,
+          subtitle: `${dayPrefix} ${rem.time} · Avisos: ${formatOffsetsSummary(remOffsets)}`,
+          diffMin,
+          targetMs,
+          severity,
+          isPersistent: diffMin <= 15,
+          notifyOffsets: remOffsets,
+          actionType: 'complete-reminder',
+          actionLabel: 'Marcar listo',
+          reminderId: rem.id,
+          reminderDateKey: dateKey,
+        });
       }
-
-      alerts.push({
-        id: `rem_${rem.id}_${todayKey}`,
-        kind: 'reminder',
-        title,
-        subtitle: `Diario ${rem.time} · Avisos: ${formatOffsetsSummary(remOffsets)}`,
-        diffMin,
-        targetMs,
-        severity,
-        isPersistent: diffMin <= 15,
-        notifyOffsets: remOffsets,
-        actionType: 'complete-reminder',
-        actionLabel: 'Marcar listo',
-        reminderId: rem.id,
-      });
     }
 
     alerts.sort((a, b) => a.diffMin - b.diffMin);
@@ -242,6 +264,7 @@
   }
 
   CB.schedule = {
+    OVERDUE_WINDOW_MIN,
     uid,
     getDateKey,
     toLocalDateTimeInputs,

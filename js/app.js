@@ -47,6 +47,7 @@
     insertGrowthRecord,
     deleteGrowthRecord,
     updateMilestone,
+    updateCheckup,
     getPushStatus,
     subscribeDevicePush,
     unsubscribeDevicePush,
@@ -83,6 +84,8 @@
     driveStatus: { configured: false, folderUrl: '' },
     pushStatus: { publicKey: '', subscribed: false, deviceCount: 0, endpoint: '' },
     activeTab: 'dashboard',
+    controlView: 'metrics',
+    baby3dSimulatedDays: null,
     planView: 'schedules',
     dashPeriod: 'daily',
     dashAnchorDate: new Date(),
@@ -282,11 +285,28 @@
     if (el) el.textContent = text;
   }
 
+  function formatCountdownMs(targetMs) {
+    const diffSec = Math.round((Number(targetMs) - Date.now()) / 1000);
+    if (diffSec <= 0) {
+      const lateMin = Math.floor(Math.abs(diffSec) / 60);
+      return lateMin < 1 ? '⏰ Ahora' : `⚠️ +${formatDurationEs(lateMin)} atraso`;
+    }
+    const h = Math.floor(diffSec / 3600);
+    const m = Math.floor((diffSec % 3600) / 60);
+    const s = diffSec % 60;
+    if (h >= 24) {
+      const d = Math.floor(h / 24);
+      const rh = h % 24;
+      return `⏳ ${d}d ${rh}h ${String(m).padStart(2, '0')}m`;
+    }
+    return `⏳ ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
   function applyTheme(theme) {
     const isNight = theme === 'night';
     document.documentElement.setAttribute('data-theme', isNight ? 'night' : 'day');
-    const btn = $('btn-toggle-theme');
-    if (btn) btn.textContent = isNight ? 'Día' : 'Noche';
+    $('theme-icon-moon')?.classList.toggle('hidden', isNight);
+    $('theme-icon-sun')?.classList.toggle('hidden', !isNight);
   }
 
   async function refreshFromCloud(silent = false) {
@@ -316,7 +336,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-13');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-14');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -753,8 +773,6 @@
 
     const isAdmin = user.role === 'admin';
     $('admin-users-card').classList.toggle('hidden', !isAdmin);
-    const settingsLbl = $('nav-tab-settings-label');
-    if (settingsLbl) settingsLbl.textContent = isAdmin ? 'Gestión' : 'Ajustes';
 
     $('auth-screen').classList.add('hidden');
     $('app-screen').classList.remove('hidden');
@@ -840,22 +858,28 @@
   // Navegación y Renderizado General
   // ==========================================================================
   function switchPlanView(view) {
-    state.planView = ['schedules', 'reminders', 'health'].includes(view) ? view : 'schedules';
+    state.planView = view === 'reminders' ? 'reminders' : 'schedules';
     $('seg-plan-schedules')?.classList.toggle('active', state.planView === 'schedules');
     $('seg-plan-reminders')?.classList.toggle('active', state.planView === 'reminders');
-    $('seg-plan-health')?.classList.toggle('active', state.planView === 'health');
     $('plan-schedules-view')?.classList.toggle('hidden', state.planView !== 'schedules');
     $('plan-reminders-view')?.classList.toggle('hidden', state.planView !== 'reminders');
-    $('plan-health-view')?.classList.toggle('hidden', state.planView !== 'health');
     if (state.planView === 'schedules') {
       renderSchedulePreview();
       renderSchedulesList();
-    } else if (state.planView === 'reminders') {
+    } else {
       renderAllOffsetPickers();
       renderFixedReminders();
-    } else {
-      renderPlanHealthView();
     }
+  }
+
+  function switchControlView(view) {
+    state.controlView = ['metrics', 'checkups', 'dev'].includes(view) ? view : 'metrics';
+    $('seg-ctrl-metrics')?.classList.toggle('active', state.controlView === 'metrics');
+    $('seg-ctrl-checkups')?.classList.toggle('active', state.controlView === 'checkups');
+    $('seg-ctrl-dev')?.classList.toggle('active', state.controlView === 'dev');
+    $('control-metrics-view')?.classList.toggle('hidden', state.controlView !== 'metrics');
+    $('control-checkups-view')?.classList.toggle('hidden', state.controlView !== 'checkups');
+    $('control-dev-view')?.classList.toggle('hidden', state.controlView !== 'dev');
   }
 
   function setScheduleFormOpen(open) {
@@ -885,11 +909,15 @@
     document.querySelectorAll('.nav-tab').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tab === tabName);
     });
+    $('btn-open-settings')?.classList.toggle('active', tabName === 'settings');
     document.querySelectorAll('.tab-panel').forEach((panel) => {
       panel.classList.toggle('hidden', panel.id !== `tab-${tabName}`);
     });
 
-    if (tabName === 'schedules') {
+    if (tabName === 'control') {
+      switchControlView(state.controlView);
+      requestAnimationFrame(() => renderControlElian());
+    } else if (tabName === 'schedules') {
       switchPlanView(state.planView);
     } else if (tabName === 'gallery') {
       renderPhotosGallery();
@@ -913,11 +941,15 @@
     renderHeader();
     renderLiveAlerts();
     renderDashboard();
+    if (state.activeTab === 'control') {
+      renderControlElian();
+    } else {
+      renderPlanHealthView();
+    }
     if (state.activeTab === 'history' && state.historyView === 'analytics') {
       requestAnimationFrame(() => renderAnalyticsDashboard());
     }
     renderSchedulesList();
-    renderPlanHealthView();
     renderHistory();
     renderPhotosGallery();
     renderFixedReminders();
@@ -1025,6 +1057,9 @@
           <div class="alert-copy">
             <strong>${escapeHtml(a.title)}</strong>
             <span class="num">${escapeHtml(a.subtitle)}</span>
+            <div class="alert-countdown-chip num" data-countdown-target="${a.targetMs}">${formatCountdownMs(
+          a.targetMs
+        )}</div>
           </div>
           <button
             type="button"
@@ -1337,6 +1372,9 @@
     document.querySelectorAll('[data-live-clock-start]').forEach((el) => {
       el.textContent = formatElapsedTimer(el.dataset.liveClockStart);
     });
+    document.querySelectorAll('[data-countdown-target]').forEach((el) => {
+      el.textContent = formatCountdownMs(el.dataset.countdownTarget);
+    });
   }
 
   async function startLiveTimer(kind, extra = {}) {
@@ -1527,8 +1565,160 @@
   }
 
   // ==========================================================================
-  // Subvista Plan -> Salud, Crecimiento e Hitos (Sprout Baby + Glow Baby)
+  // Tab 2: Control Elian (Bebé 3D animado + Medidas OMS + Temperatura + Controles + Desarrollo)
   // ==========================================================================
+  const WONDER_LEAPS = [
+    { week: 5, name: 'Salto 1: Mundo de las sensaciones', tip: 'Observa más el entorno, primeras sonrisas sociales y mayor sensibilidad.' },
+    { week: 8, name: 'Salto 2: Mundo de los patrones', tip: 'Descubre sus manitos, patrones visuales y sonidos nuevos.' },
+    { week: 12, name: 'Salto 3: Transiciones suaves', tip: 'Movimientos más fluidos, sigue objetos y gira la cabeza hacia voces.' },
+    { week: 19, name: 'Salto 4: Mundo de los eventos', tip: 'Agarra objetos intencionalmente y anticipa rutinas cortas.' },
+    { week: 26, name: 'Salto 5: Mundo de las relaciones', tip: 'Percibe distancias (ansiedad por separación) y causa-efecto.' },
+    { week: 37, name: 'Salto 6: Mundo de las categorías', tip: 'Clasifica objetos, explora texturas y balbucea sílabas.' },
+    { week: 46, name: 'Salto 7: Mundo de las secuencias', tip: 'Arma secuencias simples, señala y comprende rutinas.' },
+    { week: 55, name: 'Salto 8: Mundo de los programas', tip: 'Imita tareas cotidianas y da sus primeros pasitos.' },
+  ];
+
+  function formatDaysHuman(days) {
+    const d = Math.max(0, Math.round(Number(days) || 0));
+    if (d < 14) return `${d} ${d === 1 ? 'día' : 'días'}`;
+    if (d < 60) {
+      const w = Math.floor(d / 7);
+      const r = d % 7;
+      return `${w} sem${r > 0 ? ` ${r}d` : ''}`;
+    }
+    const m = Math.floor(d / 30.4);
+    const r = Math.round(d - m * 30.4);
+    return `${m} ${m === 1 ? 'mes' : 'meses'}${r > 2 ? ` ${r}d` : ''}`;
+  }
+
+  function renderControlElian() {
+    if (!state.data) return;
+    const realAge = computeBabyAge(state.data.settings.babyBirthDate);
+    const realDays = realAge ? realAge.days : 4;
+    const displayDays = state.baby3dSimulatedDays != null ? state.baby3dSimulatedDays : realDays;
+    const isSimulating = state.baby3dSimulatedDays != null && state.baby3dSimulatedDays !== realDays;
+
+    const stage = CB.baby3d.mountBaby3D($('baby3d-stage'), displayDays) || CB.baby3d.getGrowthStage(displayDays);
+
+    if ($('baby3d-stage-title')) {
+      $('baby3d-stage-title').textContent = `${stage.name} · ${formatDaysHuman(displayDays)}`;
+    }
+    if ($('baby3d-stage-sub')) {
+      $('baby3d-stage-sub').textContent = isSimulating
+        ? `Simulación de crecimiento · Arrastra para girar 360°`
+        : `${stage.subtitle} · Arrastra para girar 360°`;
+    }
+    if ($('baby3d-sim-label')) {
+      $('baby3d-sim-label').textContent = isSimulating
+        ? `Simulando: ${formatDaysHuman(displayDays)}`
+        : `Hoy: ${formatDaysHuman(realDays)} (edad real)`;
+    }
+    if ($('baby3d-age-slider')) {
+      $('baby3d-age-slider').value = String(Math.min(365, Math.max(0, displayDays)));
+    }
+    $('btn-baby3d-reset-age')?.classList.toggle('hidden', !isSimulating);
+
+    // Métricas rápidas alrededor del Bebé 3D
+    const growth = state.data.growth || [];
+    const latestW = growth.find((g) => g.weightKg != null);
+    const latestH = growth.find((g) => g.heightCm != null);
+    const latestC = growth.find((g) => g.headCm != null);
+    const latestT = state.data.logs.find((l) => l.type === 'health' && l.temperatureC != null);
+
+    if ($('ctrl-val-weight')) $('ctrl-val-weight').textContent = latestW ? `${latestW.weightKg.toFixed(2)} kg` : '+ Medir';
+    if ($('ctrl-val-height')) $('ctrl-val-height').textContent = latestH ? `${latestH.heightCm.toFixed(1)} cm` : '+ Medir';
+    if ($('ctrl-val-head')) $('ctrl-val-head').textContent = latestC ? `${latestC.headCm.toFixed(1)} cm` : '+ Medir';
+    if ($('ctrl-val-temp')) $('ctrl-val-temp').textContent = latestT ? `${latestT.temperatureC.toFixed(1)} °C` : '+ Medir';
+
+    // Banner de referencia OMS para la edad real de Elian
+    const who = CB.baby3d.getWhoReferenceBoys(realDays);
+    const whoEl = $('growth-who-banner');
+    if (whoEl) {
+      whoEl.innerHTML = `<strong>Referencia OMS (${escapeHtml(formatDaysHuman(realDays))}):</strong> Peso ${who.weight[0]}–${who.weight[1]} kg · Estatura ${who.height[0]}–${who.height[1]} cm · Cabeza ${who.head[0]}–${who.head[1]} cm`;
+    }
+
+    renderPlanHealthView();
+    renderCheckupsList(realDays);
+    renderWonderWeeks(realDays);
+  }
+
+  function renderCheckupsList(realDays) {
+    const checkups = state.data?.checkups || [];
+    const doneCount = checkups.filter((c) => c.done).length;
+    const pct = checkups.length > 0 ? Math.round((doneCount / checkups.length) * 100) : 0;
+
+    if ($('checkups-progress-meta')) {
+      $('checkups-progress-meta').textContent = `${doneCount} de ${checkups.length} completados (${pct}%)`;
+    }
+    if ($('checkups-progress-fill')) {
+      $('checkups-progress-fill').style.width = `${pct}%`;
+    }
+
+    const listEl = $('checkups-list');
+    if (!listEl) return;
+
+    const catNames = { control: 'Control', vacuna: 'Vacuna', examen: 'Examen' };
+    listEl.innerHTML = checkups
+      .map((c) => {
+        const isNext = !c.done && c.targetDays <= realDays + 20;
+        return `
+          <button type="button" class="milestone-row ${c.done ? 'achieved' : ''}" data-toggle-checkup="${c.id}">
+            <span class="milestone-check" aria-hidden="true">${c.done ? '✓' : ''}</span>
+            <span class="milestone-copy">
+              <strong>
+                <span class="checkup-cat-tag ${isNext ? 'next-due' : ''}">${
+          isNext ? 'Próximo' : catNames[c.category] || 'Control'
+        }</span>${escapeHtml(c.title)}
+              </strong>
+              <span>${escapeHtml(c.targetAgeLabel)}${c.description ? ` · ${escapeHtml(c.description)}` : ''}${
+          c.done && c.doneDate ? ` · Hecho ${formatShortDate(c.doneDate + 'T12:00:00')}` : ''
+        }</span>
+            </span>
+          </button>
+        `;
+      })
+      .join('');
+  }
+
+  function renderWonderWeeks(realDays) {
+    const card = $('wonder-weeks-card');
+    if (!card) return;
+    const currentWeek = Math.max(1, Math.floor(realDays / 7) + 1);
+    const nextLeap = WONDER_LEAPS.find((l) => l.week >= currentWeek) || WONDER_LEAPS[WONDER_LEAPS.length - 1];
+    const daysUntil = Math.max(0, nextLeap.week * 7 - realDays);
+    const inLeapNow = Math.abs(currentWeek - nextLeap.week) <= 1;
+
+    card.innerHTML = `
+      <div class="card-head" style="margin-bottom:6px;">
+        <div>
+          <h2>✨ Semanas Mágicas · Semana ${currentWeek}</h2>
+          <span class="card-meta">${inLeapNow ? 'En ventana de salto mental' : `Próximo salto en aprox. ${daysUntil} días`}</span>
+        </div>
+      </div>
+      <div style="font-size:0.88rem; font-weight:800; color:var(--text-primary); margin-bottom:4px;">${escapeHtml(nextLeap.name)} (Sem. ${nextLeap.week})</div>
+      <div style="font-size:0.8rem; color:var(--text-secondary);">${escapeHtml(nextLeap.tip)}</div>
+    `;
+  }
+
+  function renderWhiteNoiseState() {
+    const wn = CB.whitenoise.getState();
+    const label = $('wn-status-label');
+    const controls = $('wn-controls');
+    const names = { womb: 'Útero', white: 'Ruido blanco', rain: 'Lluvia suave', fan: 'Brisa' };
+
+    document.querySelectorAll('[data-wn-sound]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.wnSound === wn.activeSound);
+    });
+
+    if (wn.activeSound) {
+      if (label) label.textContent = `Sonando: ${names[wn.activeSound] || wn.activeSound} (${wn.remainingMin} min)`;
+      controls?.classList.remove('hidden');
+    } else {
+      if (label) label.textContent = 'Apagado';
+      controls?.classList.add('hidden');
+    }
+  }
+
   function tempSeverity(tempC) {
     const t = Number(tempC);
     if (!Number.isFinite(t)) return null;
@@ -1699,16 +1889,6 @@
     const avgPoop = days > 1 ? ` (prom ${(poop / days).toFixed(1)}/día)` : '';
     const avgSleep = days > 1 ? ` · Prom ${formatSleepDuration(Math.round(sleepMin / days))}/día` : '';
 
-    const growthTxt = latestGrowth
-      ? [
-          latestGrowth.weightKg != null ? `Peso: ${latestGrowth.weightKg.toFixed(2)} kg` : '',
-          latestGrowth.heightCm != null ? `Talla: ${latestGrowth.heightCm.toFixed(1)} cm` : '',
-          latestGrowth.headCm != null ? `Cabeza: ${latestGrowth.headCm.toFixed(1)} cm` : '',
-        ]
-          .filter(Boolean)
-          .join(' · ') + ` (${formatShortDate(latestGrowth.measuredAt)})`
-      : 'Sin mediciones registradas aún.';
-
     const healthTxt =
       healthLogs.length > 0
         ? healthLogs
@@ -1729,8 +1909,8 @@
     if (cardsEl) {
       cardsEl.innerHTML = `
         <div class="report-block">
-          <h4>Paciente · ${escapeHtml(periodTitle)}</h4>
-          <p><strong>${BABY_PROFILE.name}</strong>${age ? ` · Edad: ${escapeHtml(age.detailLabel)}` : ''}\nÚltimo crecimiento: ${escapeHtml(growthTxt)}</p>
+          <h4>Resumen diario · ${escapeHtml(periodTitle)}</h4>
+          <p><strong>${BABY_PROFILE.name}</strong>${age ? ` · Edad: ${escapeHtml(age.detailLabel)}` : ''}\n(Peso, estatura y circunferencia en la pestaña Control)</p>
         </div>
         <div class="report-block">
           <h4>Alimentación y Pañales</h4>
@@ -1748,9 +1928,8 @@
     }
 
     state.lastReportText = [
-      `📋 Resumen Pediatra — ${BABY_PROFILE.name} (${periodTitle})`,
+      `📋 Resumen de Cuidado — ${BABY_PROFILE.name} (${periodTitle})`,
       age ? `Edad: ${age.detailLabel}` : null,
-      `📏 Crecimiento: ${growthTxt}`,
       `🍼 Alimentación: ${feedings.length} tomas${avgFeed}`,
       `🧷 Pañales: ${pee} pipí${avgPee} · ${poop} caca${avgPoop}`,
       `😴 Sueño: ${formatSleepDuration(sleepMin)} (${sleepLogs.length} bloques)${avgSleep}`,
@@ -4040,7 +4219,66 @@
     $('btn-timer-feed-right')?.addEventListener('click', () => startLiveTimer('feeding', { side: 'right' }));
     $('btn-timer-tummy')?.addEventListener('click', () => startLiveTimer('tummy'));
 
-    // Botones rápidos de Salud y Crecimiento dentro de Plan -> Salud e Hitos
+    // Botones de barra superior (Ajustes) y volver
+    $('btn-open-settings')?.addEventListener('click', () => {
+      switchTab(state.activeTab === 'settings' ? 'dashboard' : 'settings');
+    });
+    $('btn-settings-back')?.addEventListener('click', () => switchTab('dashboard'));
+
+    // Subvistas de Control Elian + Simulador de crecimiento 3D + accesos rápidos
+    document.querySelectorAll('[data-control-view]').forEach((btn) => {
+      btn.addEventListener('click', () => switchControlView(btn.dataset.controlView));
+    });
+    $('baby3d-age-slider')?.addEventListener('input', (e) => {
+      state.baby3dSimulatedDays = Number(e.target.value);
+      renderControlElian();
+    });
+    $('btn-baby3d-reset-age')?.addEventListener('click', () => {
+      state.baby3dSimulatedDays = null;
+      renderControlElian();
+    });
+    ['ctrl-pill-weight', 'ctrl-pill-height', 'ctrl-pill-head'].forEach((id) => {
+      $(id)?.addEventListener('click', () => openLogModal('growth'));
+    });
+    $('ctrl-pill-temp')?.addEventListener('click', () => openLogModal('health'));
+
+    // Reproductor de Ruido Blanco / Sonidos Relajantes
+    $('wn-sound-chips')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-wn-sound]');
+      if (!chip) return;
+      const sound = chip.dataset.wnSound;
+      const cur = CB.whitenoise.getState().activeSound;
+      if (cur === sound) {
+        CB.whitenoise.stop();
+        renderWhiteNoiseState();
+        return;
+      }
+      const vol = Number($('wn-volume')?.value || 45) / 100;
+      const mins = Number($('wn-timer-mins')?.value || 30);
+      try {
+        CB.whitenoise.start(sound, vol, mins, () => renderWhiteNoiseState());
+        renderWhiteNoiseState();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+    $('wn-volume')?.addEventListener('input', (e) => {
+      CB.whitenoise.setVolume(Number(e.target.value) / 100);
+    });
+    $('wn-timer-mins')?.addEventListener('change', () => {
+      const cur = CB.whitenoise.getState().activeSound;
+      if (!cur) return;
+      const vol = Number($('wn-volume')?.value || 45) / 100;
+      const mins = Number($('wn-timer-mins')?.value || 30);
+      CB.whitenoise.start(cur, vol, mins, () => renderWhiteNoiseState());
+      renderWhiteNoiseState();
+    });
+    $('btn-wn-stop')?.addEventListener('click', () => {
+      CB.whitenoise.stop();
+      renderWhiteNoiseState();
+    });
+
+    // Botones rápidos de Salud y Crecimiento dentro de Control Elian
     $('btn-add-growth')?.addEventListener('click', () => openLogModal('growth'));
     $('btn-add-health-log')?.addEventListener('click', () => openLogModal('health'));
 
@@ -4441,6 +4679,26 @@
             await deleteGrowthRecord(delGrowthBtn.dataset.deleteGrowth);
             await refreshFromCloud(true);
             showToast('Medición eliminada');
+          } catch (err) {
+            showToast(err.message);
+          }
+        }
+        return;
+      }
+
+      const checkupBtn = e.target.closest('[data-toggle-checkup]');
+      if (checkupBtn) {
+        const ck = (state.data?.checkups || []).find((c) => c.id === checkupBtn.dataset.toggleCheckup);
+        if (ck) {
+          try {
+            const nextDone = !ck.done;
+            await updateCheckup(ck.id, {
+              done: nextDone,
+              doneDate: nextDone ? getDateKey(new Date()) : null,
+              caregiverName: state.user.name,
+            });
+            await refreshFromCloud(true);
+            showToast(nextDone ? `✅ Control completado: ${ck.title}` : 'Control vuelto a pendiente');
           } catch (err) {
             showToast(err.message);
           }

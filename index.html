@@ -11,11 +11,11 @@
   <meta name="apple-mobile-web-app-title" content="Elian" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-  <link rel="manifest" href="./manifest.json?v=20261226-13" />
+  <link rel="manifest" href="./manifest.json?v=20261226-14" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261226-13" />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=20261226-14" />
 </head>
 <body>
   <!-- ====================================================================
@@ -51,12 +51,8 @@
 
   <!-- ====================================================================
        APLICACIÓN PRINCIPAL — BITÁCORA COMPARTIDA DE ELIAN
-       Orden basado en flujo real de cuidado infantil:
-       1. Hoy (Estado actual + Registro rápido + Rutina + Dosis + Notas)
-       2. Plan (Indicaciones médicas + Recordatorios diarios)
-       3. Galería (Fotos y videos de Elian con subida múltiple)
-       4. Bitácora (Historial diario + Gráficas de sueño/pañales/tomas)
-       5. Ajustes / Gestión (Notificaciones, cuidadores y respaldo)
+       5 Pestañas principales: Hoy · Control · Plan · Galería · Bitácora
+       + Ajustes accesible desde el ícono superior derecho
        ==================================================================== -->
   <main id="app-screen" class="app-shell hidden">
     <header class="topbar">
@@ -64,20 +60,37 @@
         <div class="topbar-title-row">
           <h1>Elian</h1>
           <span id="header-baby-age" class="age-pill hidden"></span>
-          <span id="header-role-tag" class="role-tag">Cuidador</span>
         </div>
         <div class="topbar-sub">
-          <span id="header-user-name">Usuario</span> · <span id="header-today-date">Hoy</span> · <span id="sync-status">En línea</span>
+          <span id="header-user-name">Usuario</span> · <span id="header-role-tag">Cuidador</span> · <span id="header-today-date">Hoy</span> · <span id="sync-status">En línea</span>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <button id="btn-open-alerts" class="header-pill" type="button">
-          Alertas
-          <span id="alerts-badge" class="alert-count-badge hidden">0</span>
+        <button id="btn-open-alerts" class="icon-btn" type="button" aria-label="Ver alertas">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+          <span id="alerts-badge" class="icon-badge hidden">0</span>
         </button>
-        <button id="btn-toggle-theme" class="header-pill" type="button">Noche</button>
-        <button id="btn-logout" class="header-pill" type="button">Salir</button>
+
+        <button id="btn-toggle-theme" class="icon-btn" type="button" aria-label="Cambiar modo día o noche">
+          <svg id="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <svg id="theme-icon-sun" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+        </button>
+
+        <button id="btn-open-settings" class="icon-btn" type="button" aria-label="Ajustes y gestión">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
       </div>
     </header>
 
@@ -95,10 +108,10 @@
       </section>
 
       <!-- ================================================================
-           TAB 1: HOY (CENTRO DE CONTROL DIARIO DEL BEBÉ)
+           TAB 1: HOY (CENTRO DE CONTROL DIARIO)
            ================================================================ -->
       <section id="tab-dashboard" class="tab-panel">
-        <!-- 1. ¿Qué toca ahora? (Alertas activas del día) -->
+        <!-- 1. ¿Qué toca ahora? con cuenta regresiva en vivo segundo a segundo -->
         <section id="live-alerts-panel" class="alerts-banner" aria-live="polite">
           <div class="alerts-banner-top">
             <h2>Qué toca ahora</h2>
@@ -107,7 +120,7 @@
           <div id="live-alerts-list" class="alerts-stack"></div>
         </section>
 
-        <!-- 1.5 Cronómetros en vivo compartidos (Sueño, Lactancia L/R, Boca abajo) -->
+        <!-- 2. Cronómetros en vivo + Ruido blanco para dormir -->
         <section id="live-timers-card" class="card timers-card">
           <div class="card-head" style="margin-bottom:10px;">
             <div>
@@ -149,15 +162,38 @@
               </span>
             </button>
           </div>
+
+          <!-- Sonidos relajantes / Ruido blanco (Web Audio offline) -->
+          <div class="whitenoise-bar">
+            <div class="whitenoise-head">
+              <span class="whitenoise-title">🎵 Sonido relajante para dormir</span>
+              <span id="wn-status-label" class="card-meta">Apagado</span>
+            </div>
+            <div class="whitenoise-chips" id="wn-sound-chips">
+              <button type="button" class="wn-chip" data-wn-sound="womb">💓 Útero</button>
+              <button type="button" class="wn-chip" data-wn-sound="white">🌊 Blanco</button>
+              <button type="button" class="wn-chip" data-wn-sound="rain">🌧️ Lluvia</button>
+              <button type="button" class="wn-chip" data-wn-sound="fan">💨 Brisa</button>
+            </div>
+            <div id="wn-controls" class="wn-controls hidden">
+              <input id="wn-volume" type="range" min="10" max="100" value="45" aria-label="Volumen sonido relajante" />
+              <select id="wn-timer-mins" class="input wn-select" aria-label="Temporizador">
+                <option value="15">15 min</option>
+                <option value="30" selected>30 min</option>
+                <option value="60">60 min</option>
+              </select>
+              <button id="btn-wn-stop" class="btn btn-danger-soft btn-xs" type="button">Detener</button>
+            </div>
+          </div>
         </section>
 
         <!-- Ventana de vigilia inteligente (estilo Huckleberry) -->
         <section id="wake-window-card" class="wake-window-card hidden"></section>
 
-        <!-- 2. Estado actual: hace cuánto fue cada cuidado hoy -->
+        <!-- 3. Estado actual: hace cuánto fue cada cuidado hoy -->
         <div class="section-label">Estado de hoy</div>
         <div class="kpi-strip">
-          <button type="button" class="kpi-tile kpi-interactive" data-quick="feeding">
+          <button type="button" class="kpi-tile kpi-interactive kpi-tint-feeding" data-quick="feeding">
             <div class="kpi-head">
               <span class="kpi-label">Última toma</span>
               <span class="kpi-dot dot-feeding" aria-hidden="true"></span>
@@ -166,7 +202,7 @@
             <div id="kpi-feedings-sub" class="kpi-sub">0 hoy</div>
           </button>
 
-          <button type="button" class="kpi-tile kpi-interactive" data-quick="diaper">
+          <button type="button" class="kpi-tile kpi-interactive kpi-tint-diaper" data-quick="diaper">
             <div class="kpi-head">
               <span class="kpi-label">Último pañal</span>
               <span class="kpi-dot dot-diaper" aria-hidden="true"></span>
@@ -175,7 +211,7 @@
             <div id="kpi-diapers-sub" class="kpi-sub">0 pipí · 0 caca</div>
           </button>
 
-          <button type="button" class="kpi-tile kpi-interactive" data-quick="sleep">
+          <button type="button" class="kpi-tile kpi-interactive kpi-tint-sleep" data-quick="sleep">
             <div class="kpi-head">
               <span class="kpi-label">Sueño hoy</span>
               <span class="kpi-dot dot-sleep" aria-hidden="true"></span>
@@ -184,7 +220,7 @@
             <div id="kpi-sleep-sub" class="kpi-sub">Sin registros</div>
           </button>
 
-          <button type="button" class="kpi-tile kpi-interactive" id="kpi-goto-plan">
+          <button type="button" class="kpi-tile kpi-interactive kpi-tint-med" id="kpi-goto-plan">
             <div class="kpi-head">
               <span class="kpi-label">Dosis y rutina</span>
               <span class="kpi-dot dot-med" aria-hidden="true"></span>
@@ -194,10 +230,10 @@
           </button>
         </div>
 
-        <!-- 3. Registro rápido en 1 toque -->
+        <!-- 4. Registro rápido en 1 toque -->
         <div class="card">
           <div class="card-head">
-            <h2>Registrar ahora</h2>
+            <h2>Registrar actividad</h2>
             <span class="card-meta">Hora actual o editable</span>
           </div>
           <div class="quick-grid">
@@ -229,20 +265,6 @@
                 <span>Eructos o gases</span>
               </div>
             </button>
-            <button class="action-tile cat-med" data-quick="health" type="button">
-              <div class="quick-icon-badge" aria-hidden="true">🌡️</div>
-              <div class="action-tile-copy">
-                <strong>Temp / Salud</strong>
-                <span>Fiebre o síntomas</span>
-              </div>
-            </button>
-            <button class="action-tile cat-growth" data-quick="growth" type="button">
-              <div class="quick-icon-badge" aria-hidden="true">📏</div>
-              <div class="action-tile-copy">
-                <strong>Peso / Talla</strong>
-                <span>Control crecimiento</span>
-              </div>
-            </button>
             <button class="action-tile cat-tummy" data-quick="tummy" type="button">
               <div class="quick-icon-badge" aria-hidden="true">👶</div>
               <div class="action-tile-copy">
@@ -269,7 +291,7 @@
           <div id="pending-post-feed-body"></div>
         </div>
 
-        <!-- 4. Rutina diaria (Baño y Aseo) -->
+        <!-- 5. Rutina diaria (Baño y Aseo) -->
         <div class="card">
           <div class="card-head">
             <div>
@@ -281,7 +303,7 @@
           <div id="routine-grid" class="routine-stack"></div>
         </div>
 
-        <!-- 5. Indicaciones programadas de hoy -->
+        <!-- 6. Indicaciones programadas de hoy -->
         <div class="card">
           <div class="card-head">
             <h2>Indicaciones de hoy</h2>
@@ -290,7 +312,7 @@
           <div id="dashboard-doses-list" class="doses-list"></div>
         </div>
 
-        <!-- 6. Notas compartidas (formulario desplegable para mantener orden) -->
+        <!-- 7. Notas compartidas -->
         <div class="card">
           <div class="card-head">
             <div>
@@ -302,7 +324,7 @@
 
           <div id="shared-note-form-wrap" class="collapsible-box hidden">
             <form id="shared-note-form" class="shared-note-form">
-              <textarea id="shared-note-input" class="input" placeholder="Escribe un recordatorio o nota para todos los cuidadores (ej. Comprar pañales, dejar mamadera lista...)" required></textarea>
+              <textarea id="shared-note-input" class="input" placeholder="Escribe un recordatorio o nota para todos los cuidadores..." required></textarea>
               <div class="chip-group" id="shared-note-cat-chips">
                 <button type="button" class="chip selected" data-note-cat="recordatorio">📌 Recordatorio</button>
                 <button type="button" class="chip" data-note-cat="compras">🛒 Compras</button>
@@ -331,7 +353,7 @@
           <div id="shared-notes-list" class="shared-notes-list"></div>
         </div>
 
-        <!-- 7. Última actividad de hoy -->
+        <!-- 8. Última actividad de hoy -->
         <div class="card">
           <div class="card-head">
             <h2>Últimos registros de hoy</h2>
@@ -342,25 +364,152 @@
       </section>
 
       <!-- ================================================================
-           TAB 2: PLAN (INDICACIONES MÉDICAS + RECORDATORIOS DIARIOS)
+           TAB 2: CONTROL ELIAN (BEBÉ 3D ANIMADO QUE CRECE + PESO/ESTATURA/
+           CIRCUNFERENCIA/TEMPERATURA + CONTROLES NECESARIOS + DESARROLLO)
+           ================================================================ -->
+      <section id="tab-control" class="tab-panel hidden">
+        <!-- Escenario 3D interactivo de Elian -->
+        <div class="card baby3d-hero-card">
+          <div class="baby3d-header">
+            <div>
+              <span class="baby3d-kicker">Control Elian · Avatar 3D</span>
+              <h2 id="baby3d-stage-title">Recién nacido · 4 días</h2>
+              <p id="baby3d-stage-sub">Arrullado · Arrastra para girar 360°</p>
+            </div>
+            <button id="btn-baby3d-reset-age" class="btn btn-secondary btn-xs hidden" type="button">Edad real</button>
+          </div>
+
+          <div id="baby3d-stage" class="baby3d-stage" aria-label="Representación 3D animada de Elian"></div>
+
+          <!-- Simulador de crecimiento (por defecto siempre en su edad real) -->
+          <div class="baby3d-sim-bar">
+            <div class="baby3d-sim-labels">
+              <span>Crecimiento en el tiempo</span>
+              <strong id="baby3d-sim-label" class="num">Hoy (edad real)</strong>
+            </div>
+            <input id="baby3d-age-slider" type="range" min="0" max="365" value="4" aria-label="Simular crecimiento de Elian por días" />
+            <div class="baby3d-sim-ticks num">
+              <span>RN</span>
+              <span>1 m</span>
+              <span>3 m</span>
+              <span>6 m</span>
+              <span>12 m</span>
+            </div>
+          </div>
+
+          <!-- Accesos rápidos a las 4 métricas corporales -->
+          <div class="control-quick-pills">
+            <button type="button" class="control-pill" id="ctrl-pill-weight">
+              <span>Peso</span>
+              <strong id="ctrl-val-weight" class="num">—</strong>
+            </button>
+            <button type="button" class="control-pill" id="ctrl-pill-height">
+              <span>Estatura</span>
+              <strong id="ctrl-val-height" class="num">—</strong>
+            </button>
+            <button type="button" class="control-pill" id="ctrl-pill-head">
+              <span>Cabeza</span>
+              <strong id="ctrl-val-head" class="num">—</strong>
+            </button>
+            <button type="button" class="control-pill" id="ctrl-pill-temp">
+              <span>Temp.</span>
+              <strong id="ctrl-val-temp" class="num">—</strong>
+            </button>
+          </div>
+        </div>
+
+        <!-- Subnavegación de Control Elian -->
+        <div class="segment-bar cols-3" role="tablist" style="margin-bottom:14px;">
+          <button id="seg-ctrl-metrics" class="segment-btn active" type="button" data-control-view="metrics">Medidas y Temp</button>
+          <button id="seg-ctrl-checkups" class="segment-btn" type="button" data-control-view="checkups">Controles</button>
+          <button id="seg-ctrl-dev" class="segment-btn" type="button" data-control-view="dev">Desarrollo</button>
+        </div>
+
+        <!-- Subvista 2A: Peso, Estatura, Circunferencia (con referencia OMS) y Temperatura -->
+        <div id="control-metrics-view">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Peso, estatura y circunferencia</h2>
+                <span id="growth-latest-meta" class="card-meta">Con referencia OMS según su edad</span>
+              </div>
+              <button id="btn-add-growth" class="btn btn-primary btn-xs" type="button">+ Medir</button>
+            </div>
+            <div id="growth-who-banner" class="who-ref-banner"></div>
+            <div id="growth-kpi-strip" class="growth-kpi-grid"></div>
+            <div id="growth-history-list" class="growth-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Temperatura y síntomas</h2>
+                <span class="card-meta">Alerta automática de fiebre (≥ 38.0 °C)</span>
+              </div>
+              <button id="btn-add-health-log" class="btn btn-secondary btn-xs" type="button">+ Registrar</button>
+            </div>
+            <div id="health-recent-list" class="timeline"></div>
+          </div>
+        </div>
+
+        <!-- Subvista 2B: Controles pediátricos y vacunas necesarias -->
+        <div id="control-checkups-view" class="hidden">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Controles y vacunas necesarias</h2>
+                <span id="checkups-progress-meta" class="card-meta">0 de 10 completados</span>
+              </div>
+            </div>
+            <div class="progress-wrap" style="margin-top:0;">
+              <div class="progress-track">
+                <div id="checkups-progress-fill" class="progress-fill" style="width:0%"></div>
+              </div>
+            </div>
+            <div id="checkups-list" class="milestones-list"></div>
+          </div>
+        </div>
+
+        <!-- Subvista 2C: Semanas Mágicas (Saltos de desarrollo) e Hitos 0–12m -->
+        <div id="control-dev-view" class="hidden">
+          <div id="wonder-weeks-card" class="card wonder-card"></div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Hitos de desarrollo</h2>
+                <span id="milestones-progress-meta" class="card-meta">0 de 12 logrados</span>
+              </div>
+            </div>
+            <div class="progress-wrap" style="margin-top:0;">
+              <div class="progress-track">
+                <div id="milestones-progress-fill" class="progress-fill" style="width:0%"></div>
+              </div>
+            </div>
+            <div id="milestones-list" class="milestones-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           TAB 3: PLAN (INDICACIONES MÉDICAS + RECORDATORIOS DIARIOS)
            ================================================================ -->
       <section id="tab-schedules" class="tab-panel hidden">
         <div class="card compact-header-card">
           <div class="card-head" style="margin-bottom:10px;">
             <div>
               <h2>Plan y agenda de Elian</h2>
-              <span class="card-meta">Medicamentos, controles y recordatorios fijos</span>
+              <span class="card-meta">Medicamentos, tomas programadas y recordatorios</span>
             </div>
           </div>
 
-          <div class="segment-bar cols-3" role="tablist">
+          <div class="segment-bar" role="tablist">
             <button id="seg-plan-schedules" class="segment-btn active" type="button" data-plan-view="schedules">Indicaciones</button>
-            <button id="seg-plan-reminders" class="segment-btn" type="button" data-plan-view="reminders">Recordatorios</button>
-            <button id="seg-plan-health" class="segment-btn" type="button" data-plan-view="health">Salud e Hitos</button>
+            <button id="seg-plan-reminders" class="segment-btn" type="button" data-plan-view="reminders">Recordatorios diarios</button>
           </div>
         </div>
 
-        <!-- Subvista 2A: Indicaciones médicas y eventos -->
+        <!-- Subvista 3A: Indicaciones médicas y eventos -->
         <div id="plan-schedules-view">
           <div class="section-action-bar">
             <span class="section-label" style="margin:0;">Indicaciones activas</span>
@@ -381,7 +530,7 @@
 
               <div class="field">
                 <label for="sched-name">Indicación, medicamento o evento</label>
-                <input id="sched-name" class="input" type="text" placeholder="Ej. Pastilla, Fórmula, Control pediatra, Vacuna" required />
+                <input id="sched-name" class="input" type="text" placeholder="Ej. Fórmula SIMILAC, Vitamina D, Control pediatra" required />
               </div>
 
               <div class="field-row">
@@ -395,7 +544,7 @@
                 </div>
                 <div class="field">
                   <label for="sched-dosage">Dosis o detalle (opcional)</label>
-                  <input id="sched-dosage" class="input" type="text" placeholder="Ej. 1/2 pastilla, 120 ml, Clínica" />
+                  <input id="sched-dosage" class="input" type="text" placeholder="Ej. 45 ml, 5 gotas, Clínica" />
                 </div>
               </div>
 
@@ -442,7 +591,7 @@
               </div>
 
               <div class="notify-box">
-                <div class="notify-box-label">¿Cuándo notificar? (puedes elegir varios avisos)</div>
+                <div class="notify-box-label">¿Cuándo notificar? (además avisa en cuenta regresiva desde 2 h antes)</div>
                 <div id="sched-notify-chips" class="chip-group"></div>
                 <div class="custom-offset-row">
                   <input id="sched-custom-val" class="input num" type="number" min="1" max="30" placeholder="Ej. 45" />
@@ -472,7 +621,7 @@
           <div id="schedules-list"></div>
         </div>
 
-        <!-- Subvista 2B: Recordatorios diarios fijos -->
+        <!-- Subvista 3B: Recordatorios diarios fijos -->
         <div id="plan-reminders-view" class="hidden">
           <div class="card">
             <div class="card-head">
@@ -484,7 +633,7 @@
               <div class="field-row">
                 <div class="field">
                   <label for="rem-title">Evento diario</label>
-                  <input id="rem-title" class="input" type="text" placeholder="Ej. Tomar fórmula, Vitamina D" required />
+                  <input id="rem-title" class="input" type="text" placeholder="Ej. Cremita, Vitamina D" required />
                 </div>
                 <div class="field">
                   <label for="rem-time">Hora</label>
@@ -507,50 +656,11 @@
             </form>
           </div>
         </div>
-        <!-- Subvista 2C: Salud, Crecimiento e Hitos (Sprout Baby + Glow Baby) -->
-        <div id="plan-health-view" class="hidden">
-          <!-- Crecimiento: Peso, Talla y Perímetro Cefálico -->
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2>Crecimiento de Elian</h2>
-                <span id="growth-latest-meta" class="card-meta">Peso, talla y perímetro cefálico</span>
-              </div>
-              <button id="btn-add-growth" class="btn btn-primary btn-xs" type="button">+ Medición</button>
-            </div>
-            <div id="growth-kpi-strip" class="growth-kpi-grid"></div>
-            <div id="growth-history-list" class="growth-list"></div>
-          </div>
-
-          <!-- Temperaturas y síntomas recientes -->
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2>Temperatura y síntomas</h2>
-                <span class="card-meta">Alerta automática de fiebre (≥ 38.0 °C)</span>
-              </div>
-              <button id="btn-add-health-log" class="btn btn-secondary btn-xs" type="button">+ Registrar</button>
-            </div>
-            <div id="health-recent-list" class="timeline"></div>
-          </div>
-
-          <!-- Hitos de desarrollo 0–12 meses -->
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2>Hitos de desarrollo</h2>
-                <span id="milestones-progress-meta" class="card-meta">0 de 12 logrados</span>
-              </div>
-            </div>
-            <div class="progress-wrap" style="margin-top:0;">
-              <div class="progress-track">
-                <div id="milestones-progress-fill" class="progress-fill" style="width:0%"></div>
-              </div>
-            </div>
-            <div id="milestones-list" class="milestones-list"></div>
-          </div>
-        </div>
       </section>
+
+      <!-- ================================================================
+           TAB 4: GALERÍA DE FOTOS Y VIDEOS DE ELIAN (SECCIÓN DEDICADA)
+           ================================================================ -->
       <section id="tab-gallery" class="tab-panel hidden">
         <div class="card">
           <div class="card-head">
@@ -587,7 +697,7 @@
       </section>
 
       <!-- ================================================================
-           TAB 4: BITÁCORA (HISTORIAL DIARIO + GRÁFICAS Y RESÚMENES)
+           TAB 5: BITÁCORA (HISTORIAL DIARIO + GRÁFICAS + REPORTE DIARIO)
            ================================================================ -->
       <section id="tab-history" class="tab-panel hidden">
         <div class="card compact-header-card">
@@ -597,7 +707,7 @@
               <span class="card-meta">Historial día a día y evolución</span>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button id="btn-pediatric-report" class="btn btn-primary btn-xs" type="button">🩺 Pediatra</button>
+              <button id="btn-pediatric-report" class="btn btn-primary btn-xs" type="button">🩺 Resumen</button>
               <button id="history-today" class="btn btn-secondary btn-xs" type="button">Hoy</button>
             </div>
           </div>
@@ -608,30 +718,30 @@
           </div>
         </div>
 
-        <!-- Subvista 4A: Historial por fecha -->
+        <!-- Subvista 5A: Historial por fecha (sin sobreposición en selector de fecha) -->
         <div id="history-logs-view" class="card">
           <div class="date-bar">
-            <button id="history-prev-day" class="btn btn-ghost btn-sm" type="button">Anterior</button>
-            <input id="history-date" class="input num" type="date" />
-            <button id="history-next-day" class="btn btn-ghost btn-sm" type="button">Siguiente</button>
+            <button id="history-prev-day" class="btn btn-ghost date-nav-btn" type="button" aria-label="Día anterior">‹</button>
+            <input id="history-date" class="input num date-input-clean" type="date" />
+            <button id="history-next-day" class="btn btn-ghost date-nav-btn" type="button" aria-label="Día siguiente">›</button>
           </div>
 
-            <div class="chip-group" id="history-filters" style="margin-bottom:14px;">
-              <button type="button" class="chip selected" data-filter="all">Todos</button>
-              <button type="button" class="chip" data-filter="feeding">Alimentación</button>
-              <button type="button" class="chip" data-filter="diaper">Pañal</button>
-              <button type="button" class="chip" data-filter="sleep">Sueño</button>
-              <button type="button" class="chip" data-filter="gas">Chanchos / Peos</button>
-              <button type="button" class="chip" data-filter="tummy">Boca abajo</button>
-              <button type="button" class="chip" data-filter="health">Temp / Salud</button>
-              <button type="button" class="chip" data-filter="routine">Baño / Aseo</button>
-              <button type="button" class="chip" data-filter="dose">Indicaciones</button>
-            </div>
+          <div class="chip-group" id="history-filters" style="margin-bottom:14px;">
+            <button type="button" class="chip selected" data-filter="all">Todos</button>
+            <button type="button" class="chip" data-filter="feeding">Alimentación</button>
+            <button type="button" class="chip" data-filter="diaper">Pañal</button>
+            <button type="button" class="chip" data-filter="sleep">Sueño</button>
+            <button type="button" class="chip" data-filter="gas">Chanchos / Peos</button>
+            <button type="button" class="chip" data-filter="tummy">Boca abajo</button>
+            <button type="button" class="chip" data-filter="health">Temp / Salud</button>
+            <button type="button" class="chip" data-filter="routine">Baño / Aseo</button>
+            <button type="button" class="chip" data-filter="dose">Indicaciones</button>
+          </div>
 
           <div id="history-timeline" class="timeline"></div>
         </div>
 
-        <!-- Subvista 4B: Gráficas y resumen diario/semanal/mensual -->
+        <!-- Subvista 5B: Gráficas y resumen diario/semanal/mensual -->
         <div id="history-analytics-view" class="hidden">
           <div class="card">
             <div class="card-head">
@@ -646,9 +756,9 @@
             </div>
 
             <div class="dash-range-bar">
-              <button id="dash-prev-btn" class="btn btn-ghost btn-sm" type="button">Anterior</button>
+              <button id="dash-prev-btn" class="btn btn-ghost date-nav-btn" type="button" aria-label="Período anterior">‹</button>
               <div id="dash-range-label" class="dash-range-label">Hoy</div>
-              <button id="dash-next-btn" class="btn btn-ghost btn-sm" type="button">Siguiente</button>
+              <button id="dash-next-btn" class="btn btn-ghost date-nav-btn" type="button" aria-label="Período siguiente">›</button>
             </div>
 
             <div class="dash-kpi-grid">
@@ -712,15 +822,25 @@
       </section>
 
       <!-- ================================================================
-           TAB 5: AJUSTES / GESTIÓN (PERFIL, PUSH iPHONE, USUARIOS Y RESPALDO)
+           VISTA AJUSTES / GESTIÓN (ACCESIBLE DESDE ÍCONO ENGRANAJE ARRIBA)
            ================================================================ -->
       <section id="tab-settings" class="tab-panel hidden">
-        <!-- Perfil de Elian (Edad exacta + ventana de vigilia) -->
+        <div class="card compact-header-card">
+          <div class="card-head" style="margin-bottom:0;">
+            <div>
+              <h2>Ajustes y Gestión</h2>
+              <span class="card-meta">Perfil, notificaciones iPhone/Android y cuenta</span>
+            </div>
+            <button id="btn-settings-back" class="btn btn-secondary btn-xs" type="button">Volver a Hoy</button>
+          </div>
+        </div>
+
+        <!-- Perfil de Elian (Edad exacta + crecimiento 3D + ventana de vigilia) -->
         <div class="card">
           <div class="card-head">
             <div>
               <h2>Perfil de Elian</h2>
-              <span id="baby-age-detail-meta" class="card-meta">Calcula edad exacta y ventana de sueño</span>
+              <span id="baby-age-detail-meta" class="card-meta">Calcula edad exacta, bebé 3D y ventana de sueño</span>
             </div>
           </div>
           <form id="baby-profile-form" class="profile-inline-form">
@@ -737,20 +857,18 @@
           <div class="card-head">
             <div>
               <h2>Notificaciones Push (iPhone / Android)</h2>
-              <span id="notif-platform-meta" class="card-meta">Avisos incluso con pantalla bloqueada</span>
+              <span id="notif-platform-meta" class="card-meta">Cuenta regresiva automática desde 2 h antes</span>
             </div>
             <span id="notif-status-tag" class="status-tag pending">Desactivadas</span>
           </div>
           <p id="notif-help-text" style="font-size:0.83rem; color:var(--text-secondary); margin:0 0 12px;"></p>
 
-          <!-- Guía visual paso a paso solo para iPhone abierto en Safari -->
           <div id="ios-install-guide" class="ios-guide-box hidden">
             <strong>Cómo activarlas en iPhone (como app nativa):</strong>
             <ol>
               <li>Abre esta página en <strong>Safari</strong> (no dentro de WhatsApp ni Chrome).</li>
-              <li>Toca el botón <strong>Compartir</strong> (cuadro con flecha hacia arriba) abajo en Safari.</li>
-              <li>Elige <strong>Agregar a pantalla de inicio</strong> y toca <strong>Agregar</strong>.</li>
-              <li>Cierra Safari, abre el ícono azul <strong>Elian</strong> en tu pantalla de inicio y vuelve aquí para activar Push.</li>
+              <li>Toca <strong>Compartir</strong> abajo en Safari → <strong>Agregar a pantalla de inicio</strong>.</li>
+              <li>Cierra Safari, abre el ícono azul <strong>Elian</strong> desde tu pantalla de inicio y vuelve aquí.</li>
             </ol>
           </div>
 
@@ -779,7 +897,7 @@
             <span class="role-tag">Solo Admin</span>
           </div>
           <p style="font-size:0.84rem; color:var(--text-secondary); margin:0 0 14px;">
-            Todos los usuarios creados aquí comparten la misma bitácora, alertas y galería de Elian.
+            Todos los usuarios creados aquí comparten la misma bitácora, alertas, controles y galería de Elian.
           </p>
 
           <div id="admin-users-list"></div>
@@ -812,65 +930,79 @@
           </form>
         </div>
 
-        <!-- Respaldo de datos -->
+        <!-- Respaldo y cierre de sesión -->
         <div class="card">
           <div class="card-head">
-            <h2>Respaldo de información</h2>
+            <h2>Cuenta y respaldo</h2>
           </div>
-          <p style="font-size:0.82rem; color:var(--text-secondary); margin:0 0 12px;">
-            Descarga una copia completa en formato JSON con todos los registros, rutinas e indicaciones de Elian.
-          </p>
-          <button id="btn-export-json" class="btn btn-ghost btn-block" type="button">
-            Exportar respaldo (JSON)
-          </button>
+          <div style="display:flex; flex-direction:column; gap:9px;">
+            <button id="btn-export-json" class="btn btn-secondary btn-block" type="button">
+              Exportar respaldo (JSON)
+            </button>
+            <button id="btn-logout" class="btn btn-danger-soft btn-block" type="button">
+              Cerrar sesión
+            </button>
+          </div>
         </div>
       </section>
     </div>
 
-    <!-- Navegación inferior fija con iconos claros -->
+    <!-- Navegación inferior fija (5 secciones principales con ícono + etiqueta corta) -->
     <nav class="bottom-nav" aria-label="Navegación principal">
       <button class="nav-tab active" data-tab="dashboard" type="button">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 10.5 12 3l9 7.5"></path>
-          <path d="M5 9.5V20h14V9.5"></path>
-        </svg>
+        <span class="nav-pill-bg">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5"></path>
+            <path d="M5 9.5V20h14V9.5"></path>
+          </svg>
+        </span>
         <span class="nav-label">Hoy</span>
       </button>
 
+      <button class="nav-tab" data-tab="control" type="button">
+        <span class="nav-pill-bg">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M9 10h.01M15 10h.01"></path>
+            <path d="M9.5 15a3.5 3.5 0 0 0 5 0"></path>
+            <path d="M12 3c1 1.5 2 2 3 2"></path>
+          </svg>
+        </span>
+        <span class="nav-label">Control</span>
+      </button>
+
       <button class="nav-tab" data-tab="schedules" type="button">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="18" rx="3"></rect>
-          <path d="M16 2v4M8 2v4M3 10h18"></path>
-          <path d="M9 15l2 2 4-4"></path>
-        </svg>
+        <span class="nav-pill-bg">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="3"></rect>
+            <path d="M16 2v4M8 2v4M3 10h18"></path>
+            <path d="M9 15l2 2 4-4"></path>
+          </svg>
+        </span>
         <span class="nav-label">Plan</span>
       </button>
 
       <button class="nav-tab" data-tab="gallery" type="button">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="16" rx="3"></rect>
-          <circle cx="8.5" cy="9.5" r="1.5"></circle>
-          <path d="m21 15-4.5-4.5L9 18"></path>
-        </svg>
+        <span class="nav-pill-bg">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+            <circle cx="8.5" cy="9.5" r="1.5"></circle>
+            <path d="m21 15-4.5-4.5L9 18"></path>
+          </svg>
+        </span>
         <span class="nav-label">Galería</span>
       </button>
 
       <button class="nav-tab" data-tab="history" type="button">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4 19V5"></path>
-          <path d="M9 19v-7"></path>
-          <path d="M14 19v-11"></path>
-          <path d="M19 19v-4"></path>
-        </svg>
+        <span class="nav-pill-bg">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 19V5"></path>
+            <path d="M9 19v-7"></path>
+            <path d="M14 19v-11"></path>
+            <path d="M19 19v-4"></path>
+          </svg>
+        </span>
         <span class="nav-label">Bitácora</span>
-      </button>
-
-      <button id="nav-tab-settings" class="nav-tab" data-tab="settings" type="button">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="3"></circle>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-        </svg>
-        <span id="nav-tab-settings-label" class="nav-label">Ajustes</span>
       </button>
     </nav>
   </main>
@@ -946,13 +1078,13 @@
   </div>
 
   <!-- ====================================================================
-       MODAL: REPORTE RÁPIDO PARA EL PEDIATRA (24h / 7 DÍAS)
+       MODAL: REPORTE RÁPIDO DIARIO PARA EL PEDIATRA (SIN TALLA — TALLA EN CONTROL ELIAN)
        ==================================================================== -->
   <div id="pediatric-report-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pediatric-report-title">
     <div class="modal">
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-header">
-        <h3 id="pediatric-report-title">🩺 Resumen para el pediatra</h3>
+        <h3 id="pediatric-report-title">🩺 Resumen de cuidado</h3>
         <button id="close-pediatric-report" class="close-btn" type="button">Cerrar</button>
       </div>
       <div class="segment-bar" role="tablist">
@@ -970,9 +1102,12 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script defer src="./js/schedule.js?v=20261226-13"></script>
-  <script defer src="./js/storage.js?v=20261226-13"></script>
-  <script defer src="./js/charts.js?v=20261226-13"></script>
-  <script defer src="./js/app.js?v=20261226-13"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script defer src="./js/schedule.js?v=20261226-14"></script>
+  <script defer src="./js/storage.js?v=20261226-14"></script>
+  <script defer src="./js/charts.js?v=20261226-14"></script>
+  <script defer src="./js/baby3d.js?v=20261226-14"></script>
+  <script defer src="./js/whitenoise.js?v=20261226-14"></script>
+  <script defer src="./js/app.js?v=20261226-14"></script>
 </body>
 </html>

@@ -175,6 +175,7 @@
       notesRes,
       growthRes,
       milestonesRes,
+      checkupsRes,
     ] = await Promise.all([
       sb.from('care_logs').select('*').order('occurred_at', { ascending: false }).limit(500),
       sb.from('daily_routines').select('*'),
@@ -191,6 +192,7 @@
         .limit(200),
       sb.from('growth_records').select('*').order('measured_at', { ascending: false }).limit(100),
       sb.from('baby_milestones').select('*').order('id', { ascending: true }),
+      sb.from('baby_checkups').select('*').order('target_days', { ascending: true }),
     ]);
 
     if (logsRes.error) throw new Error(logsRes.error.message);
@@ -202,6 +204,7 @@
     if (notesRes.error) throw new Error(notesRes.error.message);
     if (growthRes.error) throw new Error(growthRes.error.message);
     if (milestonesRes.error) throw new Error(milestonesRes.error.message);
+    if (checkupsRes.error) throw new Error(checkupsRes.error.message);
 
     const dailyRoutine = {};
     for (const r of routinesRes.data || []) {
@@ -323,6 +326,20 @@
       caregiver: m.caregiver_name || '',
     }));
 
+    const checkups = (checkupsRes.data || []).map((c) => ({
+      id: c.id,
+      key: c.checkup_key,
+      title: c.title,
+      category: c.category || 'control',
+      targetAgeLabel: c.target_age_label || '',
+      targetDays: Number(c.target_days || 0),
+      description: c.description || '',
+      done: Boolean(c.done),
+      doneDate: c.done_date || null,
+      note: c.note || '',
+      caregiver: c.caregiver_name || '',
+    }));
+
     const st = settingsRes.data || {};
     return {
       baby: BABY_PROFILE.name,
@@ -333,6 +350,7 @@
       notes,
       growth,
       milestones,
+      checkups,
       settings: {
         feedReminderEnabled: st.feed_reminder_enabled !== undefined ? Boolean(st.feed_reminder_enabled) : true,
         feedReminderLabel: st.feed_reminder_label || 'tomar leche',
@@ -652,6 +670,19 @@
     if (error) throw new Error(error.message);
   }
 
+  async function updateCheckup(id, { done, doneDate, note, caregiverName }) {
+    const sb = getClient();
+    const dbPatch = {
+      done: Boolean(done),
+      done_date: done ? doneDate || new Date().toISOString().slice(0, 10) : null,
+      caregiver_name: done ? caregiverName || null : null,
+      updated_at: new Date().toISOString(),
+    };
+    if (note !== undefined) dbPatch.note = String(note || '').trim();
+    const { error } = await sb.from('baby_checkups').update(dbPatch).eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+
   // ==========================================================================
   // Web Push real (iPhone PWA + Android + Desktop en segundo plano)
   // ==========================================================================
@@ -729,6 +760,7 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'shared_notes' }, trigger)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'growth_records' }, trigger)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_milestones' }, trigger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_checkups' }, trigger)
       .subscribe();
 
     return () => {
@@ -1339,6 +1371,7 @@
     insertGrowthRecord,
     deleteGrowthRecord,
     updateMilestone,
+    updateCheckup,
     getPushStatus,
     subscribeDevicePush,
     unsubscribeDevicePush,

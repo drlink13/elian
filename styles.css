@@ -3242,3 +3242,257 @@ button {
   background: var(--warning-bg);
   color: var(--warning);
 }
+
+/* ==========================================================================
+   #1 Galería Tinybeans: Edad exacta en foto, reacciones y comentarios familiares
+   ========================================================================== */
+.photo-age-badge {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  background: rgba(26, 61, 90, 0.84);
+  color: #fff7ea;
+  font-size: 0.67rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(191, 165, 122, 0.45);
+  backdrop-filter: blur(6px);
+}
+
+.photo-social-pill {
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  background: rgba(255, 247, 234, 0.92);
+  color: #1a3d5a;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  box-shadow: 0 2px 8px rgba(26, 61, 90, 0.16);
+}
+
+.photo-social-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 12px;
+}
+
+.reaction-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.reaction-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+  font-weight: 700;
+  transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.reaction-btn:active {
+  transform: scale(0.95);
+}
+
+.reaction-btn.reacted {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.photo-comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 180px;
+  overflow-y: auto;
+  margin-bottom: 10px;
+}
+
+.photo-comment-item {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.photo-comment-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.photo-comment-author {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.photo-comment-text {
+  font-size: 0.83rem;
+  color: var(--text-primary);
+  margin-top: 2px;
+  word-break: break-word;
+}
+
+.photo-comment-form {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ==========================================================================
+   #5 Control de Stock de Insumos (Pañales y Fórmula con alerta)
+   ========================================================================== */
+.low-stock-banner {
+  background: var(--warning-bg);
+  border: 1.5px solid var(--warning-border);
+  border-left: 4px solid var(--sand-500);
+  padding: 12px 14px;
+}
+
+.low-stock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.supplies-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.supply-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: 22px 22px 22px 10px;
+  padding: 14px;
+}
+
+.supply-box.low {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+}
+
+.supply-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.supply-title {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.supply-big-num {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--accent);
+  line-height: 1.1;
+}
+
+.supply-sub {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin: 4px 0 10px;
+}
+
+.supply-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+/* ==========================================================================
+   #7 Mapa Visual Interactivo de Dientecitos (Odontograma 20 dientes)
+   ========================================================================== */
+.teeth-chart-wrap {
+  background: radial-gradient(circle at 50% 50%, #fffdf9 0%, var(--bg-subtle) 100%);
+  border: 1px solid var(--border-hairline);
+  border-radius: 22px;
+  padding: 12px 8px;
+  margin-bottom: 12px;
+}
+
+.teeth-svg {
+  width: 100%;
+  max-width: 340px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+
+.tooth-node {
+  cursor: pointer;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.tooth-node:hover {
+  filter: brightness(0.96);
+}
+
+.tooth-shape {
+  fill: rgba(255, 253, 249, 0.72);
+  stroke: rgba(191, 165, 122, 0.78);
+  stroke-width: 1.6;
+  stroke-dasharray: 3 2;
+  transition: fill 0.18s ease, stroke 0.18s ease;
+}
+
+.tooth-node.erupted .tooth-shape {
+  fill: #ffffff;
+  stroke: #3a7ca5;
+  stroke-width: 2.2;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 2px 5px rgba(26, 61, 90, 0.2));
+}
+
+.tooth-label-num {
+  font-family: var(--font-sans);
+  font-size: 8.5px;
+  font-weight: 800;
+  fill: #7c8d9c;
+  pointer-events: none;
+}
+
+.tooth-node.erupted .tooth-label-num {
+  fill: #1a3d5a;
+}
+
+.teeth-erupted-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+@media (min-width: 641px) {
+  .supplies-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}

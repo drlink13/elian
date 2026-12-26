@@ -48,6 +48,11 @@
     deleteGrowthRecord,
     updateMilestone,
     updateCheckup,
+    updateSupplies,
+    updatePhotoReactions,
+    insertPhotoComment,
+    deletePhotoComment,
+    updateTooth,
     getPushStatus,
     subscribeDevicePush,
     unsubscribeDevicePush,
@@ -211,6 +216,56 @@
     return { days: diffDays, weeks, months, shortLabel, detailLabel };
   }
 
+  function formatBabyAgeAtDate(birthDateStr, targetIso) {
+    if (!birthDateStr || !targetIso) return '';
+    const [y, m, d] = String(birthDateStr).split('-').map(Number);
+    if (!y || !m || !d) return '';
+    const birthMs = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+    const target = new Date(targetIso);
+    if (Number.isNaN(target.getTime())) return '';
+    const targetDayMs = new Date(target.getFullYear(), target.getMonth(), target.getDate(), 0, 0, 0, 0).getTime();
+    const diffDays = Math.floor((targetDayMs - birthMs) / 86400000);
+    if (diffDays < 0) return '';
+    if (diffDays === 0) return 'Nacimiento';
+    if (diffDays < 14) return `Día ${diffDays}`;
+    if (diffDays < 60) {
+      const w = Math.floor(diffDays / 7);
+      const r = diffDays % 7;
+      return `Sem. ${w}${r > 0 ? ` · ${r}d` : ''}`;
+    }
+    const months = Math.floor(diffDays / 30.4);
+    const rem = Math.round(diffDays - months * 30.4);
+    return `Mes ${months}${rem > 1 ? ` · ${rem}d` : ''}`;
+  }
+
+  function parseFormulaMl(text, fallback = 45) {
+    const raw = String(text || '').toLowerCase();
+    const ozMatch = raw.match(/(\d+(?:[.,]\d+)?)\s*oz/);
+    if (ozMatch) return Math.max(10, Math.round(Number(ozMatch[1].replace(',', '.')) * 30));
+    const mlMatch = raw.match(/(\d+(?:[.,]\d+)?)\s*ml/);
+    if (mlMatch) return Math.max(5, Math.round(Number(mlMatch[1].replace(',', '.'))));
+    const numMatch = raw.match(/(\d+(?:[.,]\d+)?)/);
+    if (numMatch) {
+      const n = Number(numMatch[1].replace(',', '.'));
+      if (n >= 10 && n <= 400) return Math.round(n);
+    }
+    return fallback;
+  }
+
+  async function consumeSupply(kind, amountMl = 45) {
+    if (!state.data?.settings?.supplies) return;
+    const sup = JSON.parse(JSON.stringify(state.data.settings.supplies));
+    if (kind === 'diaper') {
+      sup.diapers.count = Math.max(0, Number(sup.diapers.count || 0) - 1);
+    } else if (kind === 'formula') {
+      sup.formula.remainingMl = Math.max(0, Number(sup.formula.remainingMl || 0) - Math.max(5, Number(amountMl) || 45));
+    } else {
+      return;
+    }
+    state.data.settings.supplies = sup;
+    await updateSupplies(sup).catch(() => {});
+  }
+
   function getRecommendedWakeWindow(ageDays) {
     // Ventanas de vigilia pediátricas estándar (estilo Huckleberry SweetSpot)
     if (ageDays == null) return { min: 60, max: 90, label: '60–90 min (estimado)' };
@@ -336,7 +391,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-16');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-17');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -858,17 +913,21 @@
   // Navegación y Renderizado General
   // ==========================================================================
   function switchPlanView(view) {
-    state.planView = view === 'reminders' ? 'reminders' : 'schedules';
+    state.planView = ['schedules', 'reminders', 'supplies'].includes(view) ? view : 'schedules';
     $('seg-plan-schedules')?.classList.toggle('active', state.planView === 'schedules');
     $('seg-plan-reminders')?.classList.toggle('active', state.planView === 'reminders');
+    $('seg-plan-supplies')?.classList.toggle('active', state.planView === 'supplies');
     $('plan-schedules-view')?.classList.toggle('hidden', state.planView !== 'schedules');
     $('plan-reminders-view')?.classList.toggle('hidden', state.planView !== 'reminders');
+    $('plan-supplies-view')?.classList.toggle('hidden', state.planView !== 'supplies');
     if (state.planView === 'schedules') {
       renderSchedulePreview();
       renderSchedulesList();
-    } else {
+    } else if (state.planView === 'reminders') {
       renderAllOffsetPickers();
       renderFixedReminders();
+    } else {
+      renderSuppliesView();
     }
   }
 
@@ -950,8 +1009,10 @@
       requestAnimationFrame(() => renderAnalyticsDashboard());
     }
     renderSchedulesList();
+    renderSuppliesView();
     renderHistory();
     renderPhotosGallery();
+    if (state.viewerPhotoId) renderPhotoViewerSocial(state.viewerPhotoId);
     renderFixedReminders();
     syncSettingsForms();
     renderNotificationStatus();
@@ -1236,6 +1297,7 @@
         : `${pendingToday} pend. · Rutina ${doneRoutine}/2`;
 
     renderLiveTimers();
+    renderLowStockBanner();
     renderWakeWindowCard();
     renderPendingPostFeedCard();
     renderRoutineCards(todayKey);
@@ -1635,6 +1697,188 @@
     renderPlanHealthView();
     renderCheckupsList(realDays);
     renderWonderWeeks(realDays);
+    renderTeethChart();
+  }
+
+  // ==========================================================================
+  // #5 Stock de Insumos (Pañales y Fórmula con alerta y descuento automático)
+  // ==========================================================================
+  function renderLowStockBanner() {
+    const banner = $('low-stock-banner');
+    if (!banner || !state.data?.settings?.supplies) return;
+    const { diapers, formula } = state.data.settings.supplies;
+    const lowDiapers = Number(diapers.count || 0) <= Number(diapers.lowThreshold || 15);
+    const lowFormula = Number(formula.remainingMl || 0) <= Number(formula.lowThresholdMl || 450);
+
+    if (!lowDiapers && !lowFormula) {
+      banner.classList.add('hidden');
+      return;
+    }
+
+    const warnings = [];
+    if (lowDiapers) warnings.push(`Pañales talla ${diapers.size || 'RN'}: quedan ${diapers.count}`);
+    if (lowFormula) warnings.push(`${formula.name || 'Fórmula'}: quedan ${formula.remainingMl} ml`);
+
+    banner.classList.remove('hidden');
+    banner.innerHTML = `
+      <div class="low-stock-row">
+        <div style="flex:1; min-width:180px;">
+          <strong style="display:block; font-size:0.86rem; color:var(--text-primary);">⚠️ Stock bajo de insumos</strong>
+          <span style="font-size:0.78rem; color:var(--text-secondary);">${escapeHtml(warnings.join(' · '))}</span>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-xs" id="btn-lowstock-goto">Reponer</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-lowstock-note">+ Compras</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSuppliesView() {
+    const grid = $('supplies-cards-grid');
+    if (!grid || !state.data?.settings?.supplies) return;
+    const { diapers, formula } = state.data.settings.supplies;
+
+    const dCount = Number(diapers.count || 0);
+    const dPack = Math.max(1, Number(diapers.packSize || 40));
+    const dLow = dCount <= Number(diapers.lowThreshold || 15);
+    const dPct = Math.min(100, Math.round((dCount / dPack) * 100));
+
+    const fMl = Number(formula.remainingMl || 0);
+    const fCan = Math.max(100, Number(formula.canMl || 2800));
+    const fRes = Math.max(0, Number(formula.cansReserve || 0));
+    const fLow = fMl <= Number(formula.lowThresholdMl || 450);
+    const fPct = Math.min(100, Math.round((fMl / fCan) * 100));
+    const estFeeds = Math.floor(fMl / 45);
+
+    grid.innerHTML = `
+      <article class="supply-box ${dLow ? 'low' : ''}">
+        <div class="supply-top">
+          <div>
+            <div class="supply-title">🧷 Pañales (Talla ${escapeHtml(diapers.size || 'RN')})</div>
+            <div class="supply-sub">Aviso automático al quedar ≤ ${diapers.lowThreshold || 15}</div>
+          </div>
+          <span class="status-tag ${dLow ? 'overdue' : 'done'}">${dLow ? 'Stock bajo' : 'OK'}</span>
+        </div>
+        <div class="supply-big-num num">${dCount} unid.</div>
+        <div class="progress-wrap" style="margin:8px 0 6px;">
+          <div class="progress-track">
+            <div class="progress-fill" style="width:${dPct}%"></div>
+          </div>
+        </div>
+        <div class="supply-actions">
+          <button type="button" class="btn btn-primary btn-xs" data-supply-act="diapers-pack">+1 paquete (+${dPack})</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-supply-act="diapers-plus">+1</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-supply-act="diapers-minus">-1</button>
+        </div>
+      </article>
+
+      <article class="supply-box ${fLow ? 'low' : ''}">
+        <div class="supply-top">
+          <div>
+            <div class="supply-title">🍼 ${escapeHtml(formula.name || 'Fórmula')}</div>
+            <div class="supply-sub">Tarro abierto · ${fRes} ${fRes === 1 ? 'tarro' : 'tarros'} en reserva</div>
+          </div>
+          <span class="status-tag ${fLow ? 'overdue' : 'done'}">${fLow ? 'Queda poco' : 'OK'}</span>
+        </div>
+        <div class="supply-big-num num">${fMl} ml</div>
+        <div class="supply-sub num" style="margin-top:2px;">≈ ${estFeeds} mamaderas de 45 ml restantes</div>
+        <div class="progress-wrap" style="margin:8px 0 6px;">
+          <div class="progress-track">
+            <div class="progress-fill" style="width:${fPct}%"></div>
+          </div>
+        </div>
+        <div class="supply-actions">
+          <button type="button" class="btn btn-primary btn-xs" data-supply-act="formula-open">Abrir tarro (+${fCan} ml)</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-supply-act="formula-reserve">+1 reserva</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-supply-act="formula-minus">-45 ml</button>
+        </div>
+      </article>
+    `;
+  }
+
+  // ==========================================================================
+  // #7 Odontograma Interactivo del Bebé (20 dientecitos de leche)
+  // ==========================================================================
+  function renderTeethChart() {
+    const wrap = $('teeth-chart-wrap');
+    const listEl = $('teeth-erupted-list');
+    if (!wrap || !state.data) return;
+
+    const teeth = state.data.teeth || [];
+    const upper = teeth.filter((t) => t.arch === 'upper').sort((a, b) => a.positionIndex - b.positionIndex);
+    const lower = teeth.filter((t) => t.arch === 'lower').sort((a, b) => a.positionIndex - b.positionIndex);
+    const eruptedList = teeth
+      .filter((t) => t.erupted)
+      .sort((a, b) => String(b.eruptedAt || '').localeCompare(String(a.eruptedAt || '')));
+
+    const pct = teeth.length > 0 ? Math.round((eruptedList.length / teeth.length) * 100) : 0;
+    if ($('teeth-progress-meta')) {
+      $('teeth-progress-meta').textContent = `${eruptedList.length} de ${teeth.length || 20} dientecitos`;
+    }
+    if ($('teeth-progress-fill')) {
+      $('teeth-progress-fill').style.width = `${pct}%`;
+    }
+
+    // Coordenadas anatómicas en arco elíptico para los 10 superiores y 10 inferiores
+    const cx = 160;
+    const renderArchSvg = (items, isUpper) => {
+      const cy = isUpper ? 104 : 122;
+      const rx = 114;
+      const ry = 76;
+      return items
+        .map((t, idx) => {
+          const frac = items.length > 1 ? idx / (items.length - 1) : 0.5;
+          // Ángulo de izquierda (PI * 0.96) a derecha (PI * 0.04)
+          const angle = Math.PI * (0.94 - frac * 0.88);
+          const x = cx + Math.cos(angle) * rx;
+          const y = isUpper ? cy - Math.sin(angle) * ry : cy + Math.sin(angle) * ry;
+          const isCentral = idx === 4 || idx === 5;
+          const isMolar = idx <= 1 || idx >= 8;
+          const tw = isMolar ? 23 : isCentral ? 22 : 19;
+          const th = isMolar ? 20 : 22;
+          const shortCode = t.code.replace(/^[UL]/, '');
+          return `
+            <g class="tooth-node ${t.erupted ? 'erupted' : ''}" data-tooth-id="${t.id}" role="button" tabindex="0" aria-label="${escapeHtml(t.name)}">
+              <rect class="tooth-shape" x="${(x - tw / 2).toFixed(1)}" y="${(y - th / 2).toFixed(1)}" width="${tw}" height="${th}" rx="7" />
+              <text class="tooth-label-num" x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="middle">${t.erupted ? '✓' : shortCode}</text>
+            </g>
+          `;
+        })
+        .join('');
+    };
+
+    wrap.innerHTML = `
+      <svg class="teeth-svg" viewBox="0 0 320 226" xmlns="http://www.w3.org/2000/svg" aria-label="Mapa de los 20 dientes de leche">
+        <path d="M 38 106 Q 160 8 282 106" fill="none" stroke="rgba(191,165,122,0.28)" stroke-width="26" stroke-linecap="round" />
+        <path d="M 38 120 Q 160 218 282 120" fill="none" stroke="rgba(191,165,122,0.28)" stroke-width="26" stroke-linecap="round" />
+        <text x="160" y="92" text-anchor="middle" font-size="9.5" font-weight="800" fill="#7c8d9c" letter-spacing="0.08em">SUPERIOR</text>
+        <text x="160" y="141" text-anchor="middle" font-size="9.5" font-weight="800" fill="#7c8d9c" letter-spacing="0.08em">INFERIOR</text>
+        ${renderArchSvg(upper, true)}
+        ${renderArchSvg(lower, false)}
+      </svg>
+    `;
+
+    if (listEl) {
+      if (eruptedList.length === 0) {
+        listEl.innerHTML = `<div class="empty-state" style="padding:10px 6px;">Aún sin dientecitos. Toca cualquier diente en el mapa cuando empiece a asomarse (normalmente desde los 6 meses).</div>`;
+      } else {
+        listEl.innerHTML = eruptedList
+          .map(
+            (t) => `
+            <button type="button" class="item-row" data-tooth-id="${t.id}" style="width:100%; text-align:left;">
+              <div class="item-row-info">
+                <strong>🦷 ${escapeHtml(t.name)}</strong>
+                <span>${t.eruptedAt ? `Salió ${formatShortDate(t.eruptedAt + 'T12:00:00')}` : 'Registrado'}${
+              t.note ? ` · ${escapeHtml(t.note)}` : ''
+            }</span>
+              </div>
+              <span class="status-tag done">Salió</span>
+            </button>`
+          )
+          .join('');
+      }
+    }
   }
 
   function renderCheckupsList(realDays) {
@@ -2957,6 +3201,90 @@
         </div>
         ${mediaPickerHtml(false)}
       `;
+    } else if (kind === 'edit-supplies') {
+      const sup = state.data?.settings?.supplies || {
+        diapers: { count: 40, size: 'RN', lowThreshold: 15, packSize: 40 },
+        formula: { name: 'SIMILAC 1', remainingMl: 2800, canMl: 2800, cansReserve: 1, lowThresholdMl: 450 },
+      };
+      titleEl.textContent = '📦 Configurar stock de insumos';
+      bodyEl.innerHTML = `
+        <div class="field-row">
+          <div class="field">
+            <label for="sup-diapers-count">Pañales actuales</label>
+            <input id="sup-diapers-count" class="input num" type="number" min="0" max="500" value="${sup.diapers.count}" required />
+          </div>
+          <div class="field">
+            <label for="sup-diapers-size">Talla</label>
+            <input id="sup-diapers-size" class="input" type="text" value="${escapeHtml(sup.diapers.size || 'RN')}" placeholder="RN, P, M..." />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="sup-diapers-pack">Unidades por paquete</label>
+            <input id="sup-diapers-pack" class="input num" type="number" min="1" max="200" value="${sup.diapers.packSize || 40}" required />
+          </div>
+          <div class="field">
+            <label for="sup-diapers-low">Avisar cuando queden ≤</label>
+            <input id="sup-diapers-low" class="input num" type="number" min="1" max="100" value="${sup.diapers.lowThreshold || 15}" required />
+          </div>
+        </div>
+        <hr style="border:none; border-top:1px solid var(--border-hairline); margin:12px 0;" />
+        <div class="field">
+          <label for="sup-formula-name">Nombre de la fórmula</label>
+          <input id="sup-formula-name" class="input" type="text" value="${escapeHtml(sup.formula.name || 'SIMILAC 1')}" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="sup-formula-ml">ml restantes (tarro abierto)</label>
+            <input id="sup-formula-ml" class="input num" type="number" min="0" max="15000" value="${sup.formula.remainingMl || 0}" required />
+          </div>
+          <div class="field">
+            <label for="sup-formula-can">ml por tarro nuevo</label>
+            <input id="sup-formula-can" class="input num" type="number" min="100" max="15000" value="${sup.formula.canMl || 2800}" required />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="sup-formula-res">Tarros cerrados en reserva</label>
+            <input id="sup-formula-res" class="input num" type="number" min="0" max="30" value="${sup.formula.cansReserve || 0}" required />
+          </div>
+          <div class="field">
+            <label for="sup-formula-low">Avisar si quedan ≤ ml</label>
+            <input id="sup-formula-low" class="input num" type="number" min="50" max="3000" value="${sup.formula.lowThresholdMl || 450}" required />
+          </div>
+        </div>
+      `;
+    } else if (kind === 'tooth') {
+      const tooth = (state.data?.teeth || []).find((t) => t.id === options.toothId);
+      if (!tooth) return;
+      state.modalContext.toothId = tooth.id;
+      state.modalContext.toothErupted = Boolean(tooth.erupted);
+      titleEl.textContent = `🦷 ${tooth.name}`;
+      bodyEl.innerHTML = `
+        <p style="margin:0 0 12px; font-size:0.84rem; color:var(--text-secondary);">
+          Edad habitual de erupción: <strong>${escapeHtml(tooth.typicalAge)}</strong>
+        </p>
+        <div class="field">
+          <label>Estado del dientecito</label>
+          <div class="chip-group" id="modal-tooth-state-chips">
+            <button type="button" class="chip ${tooth.erupted ? 'selected' : ''}" data-tooth-erupted="yes">✓ Ya salió</button>
+            <button type="button" class="chip ${!tooth.erupted ? 'selected' : ''}" data-tooth-erupted="no">Aún no sale</button>
+          </div>
+        </div>
+        <div id="modal-tooth-date-wrap" class="field ${tooth.erupted ? '' : 'hidden'}">
+          <label for="modal-tooth-date">Fecha en que salió</label>
+          <input id="modal-tooth-date" class="input num" type="date" value="${tooth.eruptedAt || getDateKey(new Date())}" />
+        </div>
+        <div class="field">
+          <label for="modal-tooth-note">Síntoma o recuerdo (opcional)</label>
+          <input id="modal-tooth-note" class="input" type="text" value="${escapeHtml(tooth.note || '')}" placeholder="Ej. Mucho babeo, mordía todo" />
+          <div class="chip-group" style="margin-top:8px;">
+            ${['Babeo', 'Encía inflamada', 'Mordisquea todo', 'Inquieto']
+              .map((s) => `<button type="button" class="chip chip-sm" data-tooth-sym="${escapeHtml(s)}">${escapeHtml(s)}</button>`)
+              .join('')}
+          </div>
+        </div>
+      `;
     } else if (kind === 'edit-shared-note') {
       const note = (state.data?.notes || []).find((n) => n.id === options.noteId);
       if (!note) return;
@@ -3038,6 +3366,45 @@
         return;
       }
 
+      if (ctx.kind === 'edit-supplies') {
+        const nextSupplies = {
+          diapers: {
+            count: Math.max(0, Math.round(Number($('sup-diapers-count')?.value || 0))),
+            size: ($('sup-diapers-size')?.value || 'RN').trim() || 'RN',
+            packSize: Math.max(1, Math.round(Number($('sup-diapers-pack')?.value || 40))),
+            lowThreshold: Math.max(1, Math.round(Number($('sup-diapers-low')?.value || 15))),
+          },
+          formula: {
+            name: ($('sup-formula-name')?.value || 'SIMILAC 1').trim() || 'Fórmula',
+            remainingMl: Math.max(0, Math.round(Number($('sup-formula-ml')?.value || 0))),
+            canMl: Math.max(100, Math.round(Number($('sup-formula-can')?.value || 2800))),
+            cansReserve: Math.max(0, Math.round(Number($('sup-formula-res')?.value || 0))),
+            lowThresholdMl: Math.max(50, Math.round(Number($('sup-formula-low')?.value || 450))),
+          },
+        };
+        await updateSupplies(nextSupplies);
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast('Stock de insumos actualizado');
+        return;
+      }
+
+      if (ctx.kind === 'tooth') {
+        const erupted = Boolean(ctx.toothErupted);
+        const eruptedAt = erupted ? $('modal-tooth-date')?.value || getDateKey(new Date()) : null;
+        const tNote = $('modal-tooth-note')?.value?.trim() || '';
+        await updateTooth(ctx.toothId, {
+          erupted,
+          eruptedAt,
+          note: tNote,
+          caregiverName: state.user.name,
+        });
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast(erupted ? '🦷 ¡Dientecito registrado!' : 'Dientecito actualizado');
+        return;
+      }
+
       if (ctx.kind === 'edit-shared-note') {
         const newText = $('modal-shared-note-text').value.trim();
         if (!newText) {
@@ -3116,6 +3483,9 @@
             state.user.id
           );
           targetId = created.id;
+          if (ctx.subType === 'formula') {
+            await consumeSupply('formula', parseFormulaMl(amount, 45));
+          }
         }
         if (breastSide === 'left' || breastSide === 'right') {
           await updateBabyProfileAndTimers({ lastBreastSide: breastSide }).catch(() => {});
@@ -3167,6 +3537,7 @@
             state.user.id
           );
           targetId = created.id;
+          await consumeSupply('diaper');
         }
         if (mediaItems.length > 0) {
           submitBtn.textContent = 'Subiendo archivos...';
@@ -3221,6 +3592,7 @@
             state.user.id
           );
           targetId = created.id;
+          await consumeSupply('diaper');
         }
         if (mediaItems.length > 0) {
           submitBtn.textContent = 'Subiendo archivos...';
@@ -3260,6 +3632,7 @@
             state.user.id
           );
           targetId = created.id;
+          await consumeSupply('diaper');
         }
         if (mediaItems.length > 0) {
           submitBtn.textContent = 'Subiendo archivos...';
@@ -3312,6 +3685,7 @@
             state.user.id
           );
           targetId = created.id;
+          await consumeSupply('diaper');
         }
         if (mediaItems.length > 0) {
           submitBtn.textContent = 'Subiendo archivos...';
@@ -3353,6 +3727,7 @@
             state.user.id
           );
           targetId = created.id;
+          await consumeSupply('diaper');
         }
         if (mediaItems.length > 0) {
           submitBtn.textContent = 'Subiendo archivos...';
@@ -3750,6 +4125,9 @@
 
     try {
       await updateDose(doseId, { status, actualISO, caregiver });
+      if (status === 'taken' && dose.status !== 'taken' && sched.category === 'feeding') {
+        await consumeSupply('formula', parseFormulaMl(sched.dosage, 45));
+      }
       await refreshFromCloud(true);
       if (status === 'taken') showToast(`${sched.name} (#${dose.index}) marcada como tomada`);
       else if (status === 'missed') showToast(`${sched.name} (#${dose.index}) marcada como no tomada`);
@@ -3914,12 +4292,25 @@
     }
 
     const sectionsHtml = [];
+    const birthDate = state.data?.settings?.babyBirthDate || null;
+    const commentsMap = state.data?.photoCommentsByPhoto || {};
+
     for (const [dateKey, items] of groups.entries()) {
       const tilesHtml = items
         .map((p) => {
           const catLabel = PHOTO_CATEGORY_LABELS[p.category] || 'Recuerdo';
           const isVideo = p.mediaType === 'video';
           const durLabel = isVideo && p.durationSeconds ? formatVideoDuration(p.durationSeconds) : '';
+          const ageBadge = formatBabyAgeAtDate(birthDate, p.takenAt);
+          const totalReacts = Object.values(p.reactions || {}).reduce(
+            (sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0),
+            0
+          );
+          const totalComments = (commentsMap[p.id] || []).length;
+          const socialParts = [];
+          if (totalReacts > 0) socialParts.push(`❤️ ${totalReacts}`);
+          if (totalComments > 0) socialParts.push(`💬 ${totalComments}`);
+
           return `
             <button type="button" class="photo-tile ${isVideo ? 'is-video' : ''}" data-open-photo="${p.id}">
               <div class="photo-tile-media">
@@ -3927,6 +4318,12 @@
                   p.thumbDataUrl
                     ? `<img src="${escapeHtml(p.thumbDataUrl)}" alt="${escapeHtml(p.caption || 'Recuerdo de Elian')}" loading="lazy" />`
                     : `<div class="video-fallback-tile" aria-hidden="true"><span>Video</span></div>`
+                }
+                ${ageBadge ? `<span class="photo-age-badge">${escapeHtml(ageBadge)}</span>` : ''}
+                ${
+                  socialParts.length > 0
+                    ? `<span class="photo-social-pill num">${escapeHtml(socialParts.join(' · '))}</span>`
+                    : ''
                 }
                 ${
                   isVideo
@@ -3958,6 +4355,51 @@
     grid.innerHTML = sectionsHtml.join('');
   }
 
+  const REACTION_EMOJIS = ['❤️', '😍', '🥹', '👏'];
+
+  function renderPhotoViewerSocial(photoId) {
+    const item = (state.data?.photos || []).find((p) => p.id === photoId);
+    const reactEl = $('photo-viewer-reactions');
+    const commentsEl = $('photo-viewer-comments-list');
+    if (!item || !reactEl || !commentsEl) return;
+
+    const myName = state.user?.name || 'Cuidador';
+    const reactions = item.reactions || {};
+
+    reactEl.innerHTML = REACTION_EMOJIS.map((emoji) => {
+      const people = Array.isArray(reactions[emoji]) ? reactions[emoji] : [];
+      const didReact = people.includes(myName);
+      return `
+        <button type="button" class="reaction-btn ${didReact ? 'reacted' : ''}" data-react-emoji="${emoji}" title="${escapeHtml(
+        people.join(', ')
+      )}">
+          <span>${emoji}</span>
+          ${people.length > 0 ? `<span class="num">${people.length}</span>` : ''}
+        </button>
+      `;
+    }).join('');
+
+    const comments = (state.data?.photoCommentsByPhoto || {})[photoId] || [];
+    if (comments.length === 0) {
+      commentsEl.innerHTML = `<div style="font-size:0.78rem; color:var(--text-muted); padding:2px 0;">Aún sin comentarios familiares. ¡Deja el primero!</div>`;
+    } else {
+      commentsEl.innerHTML = comments
+        .map(
+          (c) => `
+          <div class="photo-comment-item">
+            <div class="photo-comment-copy">
+              <div class="photo-comment-author">${escapeHtml(c.authorName)} · <span class="num" style="font-weight:500; color:var(--text-muted);">${formatShortDate(
+            c.createdAt
+          )} ${formatTime(c.createdAt)}</span></div>
+              <div class="photo-comment-text">${escapeHtml(c.comment)}</div>
+            </div>
+            <button type="button" class="btn btn-ghost btn-xs" data-delete-comment="${c.id}" aria-label="Eliminar comentario">×</button>
+          </div>`
+        )
+        .join('');
+    }
+  }
+
   async function openPhotoViewer(photoId) {
     const item = (state.data?.photos || []).find((p) => p.id === photoId);
     if (!item) return;
@@ -3971,15 +4413,19 @@
     const driveLink = $('photo-viewer-drive-link');
     const delBtn = $('photo-viewer-delete');
 
+    const ageAtPhoto = formatBabyAgeAtDate(state.data?.settings?.babyBirthDate, item.takenAt);
     $('photo-viewer-title').textContent = item.caption || (isVideo ? 'Video de Elian' : catLabel);
     const metaParts = [
+      ageAtPhoto ? `Elian: ${ageAtPhoto}` : null,
       isVideo ? 'Video' : catLabel,
       `${formatShortDate(item.takenAt)} ${formatTime(item.takenAt)}`,
       `Por ${item.caregiver}`,
-    ];
+    ].filter(Boolean);
     if (isVideo && item.durationSeconds) metaParts.push(formatVideoDuration(item.durationSeconds));
     if (item.fileSize) metaParts.push(formatFileSizeShort(item.fileSize));
     $('photo-viewer-meta').textContent = metaParts.join(' · ');
+
+    renderPhotoViewerSocial(item.id);
 
     if (delBtn) delBtn.textContent = isVideo ? 'Eliminar video' : 'Eliminar foto';
 
@@ -4452,6 +4898,28 @@
         return;
       }
 
+      const toothStateChip = e.target.closest('[data-tooth-erupted]');
+      if (toothStateChip) {
+        const isYes = toothStateChip.dataset.toothErupted === 'yes';
+        state.modalContext.toothErupted = isYes;
+        $('modal-tooth-state-chips')
+          ?.querySelectorAll('.chip')
+          .forEach((c) => c.classList.toggle('selected', c === toothStateChip));
+        $('modal-tooth-date-wrap')?.classList.toggle('hidden', !isYes);
+        return;
+      }
+
+      const toothSymChip = e.target.closest('[data-tooth-sym]');
+      if (toothSymChip) {
+        const inp = $('modal-tooth-note');
+        if (inp) {
+          const cur = inp.value.trim();
+          const sym = toothSymChip.dataset.toothSym;
+          inp.value = cur ? `${cur}, ${sym}` : sym;
+        }
+        return;
+      }
+
       const tummyPreset = e.target.closest('[data-tummy-mins]');
       if (tummyPreset) {
         const mins = Number(tummyPreset.dataset.tummyMins);
@@ -4645,8 +5113,153 @@
       if (e.target.id === 'login-alerts-backdrop') closeLoginAlertsModal();
     });
 
+    // Botón configurar stock de insumos
+    $('btn-edit-supplies')?.addEventListener('click', () => openLogModal('edit-supplies'));
+
+    // Comentarios familiares en visor de galería
+    $('photo-comment-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const photoId = state.viewerPhotoId;
+      const inp = $('photo-comment-input');
+      const text = inp?.value?.trim() || '';
+      if (!photoId || !text) return;
+      const btn = $('photo-comment-form').querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      try {
+        await insertPhotoComment({
+          photoId,
+          comment: text,
+          authorName: state.user.name,
+          userId: state.user.id,
+        });
+        inp.value = '';
+        await refreshFromCloud(true);
+        renderPhotoViewerSocial(photoId);
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
     // Delegación global de clics
     document.addEventListener('click', async (e) => {
+      const reactBtn = e.target.closest('[data-react-emoji]');
+      if (reactBtn && state.viewerPhotoId) {
+        const item = (state.data?.photos || []).find((p) => p.id === state.viewerPhotoId);
+        if (item) {
+          const emoji = reactBtn.dataset.reactEmoji;
+          const myName = state.user?.name || 'Cuidador';
+          const next = JSON.parse(JSON.stringify(item.reactions || {}));
+          const list = Array.isArray(next[emoji]) ? next[emoji] : [];
+          const idx = list.indexOf(myName);
+          if (idx >= 0) list.splice(idx, 1);
+          else list.push(myName);
+          if (list.length > 0) next[emoji] = list;
+          else delete next[emoji];
+          item.reactions = next;
+          renderPhotoViewerSocial(item.id);
+          renderPhotosGallery();
+          try {
+            await updatePhotoReactions(item.id, next);
+          } catch (err) {
+            showToast(err.message);
+            await refreshFromCloud(true);
+          }
+        }
+        return;
+      }
+
+      const delCommentBtn = e.target.closest('[data-delete-comment]');
+      if (delCommentBtn) {
+        if (confirm('¿Eliminar este comentario?')) {
+          try {
+            await deletePhotoComment(delCommentBtn.dataset.deleteComment);
+            await refreshFromCloud(true);
+            if (state.viewerPhotoId) renderPhotoViewerSocial(state.viewerPhotoId);
+          } catch (err) {
+            showToast(err.message);
+          }
+        }
+        return;
+      }
+
+      const toothEl = e.target.closest('[data-tooth-id]');
+      if (toothEl) {
+        openLogModal('tooth', { toothId: toothEl.dataset.toothId });
+        return;
+      }
+
+      if (e.target.closest('#btn-lowstock-goto')) {
+        state.planView = 'supplies';
+        switchTab('schedules');
+        return;
+      }
+
+      if (e.target.closest('#btn-lowstock-note')) {
+        const sup = state.data?.settings?.supplies;
+        if (sup) {
+          const toBuy = [];
+          if (sup.diapers.count <= sup.diapers.lowThreshold) toBuy.push(`pañales talla ${sup.diapers.size || 'RN'}`);
+          if (sup.formula.remainingMl <= sup.formula.lowThresholdMl) toBuy.push(`fórmula ${sup.formula.name || ''}`.trim());
+          if (toBuy.length > 0) {
+            try {
+              await createSharedNote({
+                content: `Comprar ${toBuy.join(' y ')}`,
+                category: 'compras',
+                pinned: true,
+                authorName: state.user.name,
+                userId: state.user.id,
+              });
+              await refreshFromCloud(true);
+              showToast('Agregado a Notas compartidas (Compras)');
+            } catch (err) {
+              showToast(err.message);
+            }
+          }
+        }
+        return;
+      }
+
+      const supplyActBtn = e.target.closest('[data-supply-act]');
+      if (supplyActBtn && state.data?.settings?.supplies) {
+        const act = supplyActBtn.dataset.supplyAct;
+        const sup = JSON.parse(JSON.stringify(state.data.settings.supplies));
+        let toastMsg = 'Stock actualizado';
+        if (act === 'diapers-pack') {
+          const pack = Number(sup.diapers.packSize || 40);
+          sup.diapers.count = Number(sup.diapers.count || 0) + pack;
+          toastMsg = `+${pack} pañales agregados`;
+        } else if (act === 'diapers-plus') {
+          sup.diapers.count = Number(sup.diapers.count || 0) + 1;
+        } else if (act === 'diapers-minus') {
+          sup.diapers.count = Math.max(0, Number(sup.diapers.count || 0) - 1);
+        } else if (act === 'formula-open') {
+          const canMl = Number(sup.formula.canMl || 2800);
+          sup.formula.remainingMl = Number(sup.formula.remainingMl || 0) + canMl;
+          if (Number(sup.formula.cansReserve || 0) > 0) {
+            sup.formula.cansReserve = Number(sup.formula.cansReserve) - 1;
+          }
+          toastMsg = `Nuevo tarro abierto (+${canMl} ml)`;
+        } else if (act === 'formula-reserve') {
+          sup.formula.cansReserve = Number(sup.formula.cansReserve || 0) + 1;
+          toastMsg = '+1 tarro agregado a reserva';
+        } else if (act === 'formula-minus') {
+          sup.formula.remainingMl = Math.max(0, Number(sup.formula.remainingMl || 0) - 45);
+        }
+        state.data.settings.supplies = sup;
+        renderSuppliesView();
+        renderLowStockBanner();
+        try {
+          await updateSupplies(sup);
+          showToast(toastMsg);
+        } catch (err) {
+          showToast(err.message);
+          await refreshFromCloud(true);
+        }
+        return;
+      }
+
       const stopTimerBtn = e.target.closest('[data-stop-timer]');
       if (stopTimerBtn) {
         await stopAndSaveLiveTimer(stopTimerBtn.dataset.stopTimer);

@@ -176,6 +176,8 @@
       growthRes,
       milestonesRes,
       checkupsRes,
+      photoCommentsRes,
+      teethRes,
     ] = await Promise.all([
       sb.from('care_logs').select('*').order('occurred_at', { ascending: false }).limit(500),
       sb.from('daily_routines').select('*'),
@@ -193,6 +195,8 @@
       sb.from('growth_records').select('*').order('measured_at', { ascending: false }).limit(100),
       sb.from('baby_milestones').select('*').order('id', { ascending: true }),
       sb.from('baby_checkups').select('*').order('target_days', { ascending: true }),
+      sb.from('photo_comments').select('*').order('created_at', { ascending: true }).limit(500),
+      sb.from('baby_teeth').select('*').order('arch', { ascending: false }).order('position_index', { ascending: true }),
     ]);
 
     if (logsRes.error) throw new Error(logsRes.error.message);
@@ -205,6 +209,8 @@
     if (growthRes.error) throw new Error(growthRes.error.message);
     if (milestonesRes.error) throw new Error(milestonesRes.error.message);
     if (checkupsRes.error) throw new Error(checkupsRes.error.message);
+    if (photoCommentsRes.error) throw new Error(photoCommentsRes.error.message);
+    if (teethRes.error) throw new Error(teethRes.error.message);
 
     const dailyRoutine = {};
     for (const r of routinesRes.data || []) {
@@ -272,9 +278,22 @@
       fileName: p.drive_file_name || '',
       webViewLink: p.drive_web_url || '',
       thumbDataUrl: p.thumb_data_url || '',
+      reactions: p.reactions && typeof p.reactions === 'object' ? p.reactions : {},
       takenAt: p.taken_at,
       caregiver: p.caregiver_name || '',
     }));
+
+    const photoCommentsByPhoto = {};
+    for (const pc of photoCommentsRes.data || []) {
+      if (!photoCommentsByPhoto[pc.photo_id]) photoCommentsByPhoto[pc.photo_id] = [];
+      photoCommentsByPhoto[pc.photo_id].push({
+        id: pc.id,
+        photoId: pc.photo_id,
+        comment: pc.comment,
+        authorName: pc.author_name || 'Familiar',
+        createdAt: pc.created_at,
+      });
+    }
 
     const mappedLogs = (logsRes.data || []).map(mapLogRow);
 
@@ -340,17 +359,42 @@
       caregiver: c.caregiver_name || '',
     }));
 
+    const teeth = (teethRes.data || []).map((t) => ({
+      id: t.id,
+      code: t.tooth_code,
+      arch: t.arch,
+      positionIndex: Number(t.position_index),
+      name: t.name,
+      typicalAge: t.typical_age || '',
+      erupted: Boolean(t.erupted),
+      eruptedAt: t.erupted_at || null,
+      note: t.note || '',
+      caregiver: t.caregiver_name || '',
+    }));
+
     const st = settingsRes.data || {};
+    const defaultSupplies = {
+      diapers: { count: 40, size: 'RN', lowThreshold: 15, packSize: 40 },
+      formula: { name: 'SIMILAC 1', remainingMl: 2800, canMl: 2800, cansReserve: 1, lowThresholdMl: 450 },
+    };
+    const rawSupplies = st.supplies && typeof st.supplies === 'object' ? st.supplies : {};
+    const supplies = {
+      diapers: { ...defaultSupplies.diapers, ...(rawSupplies.diapers || {}) },
+      formula: { ...defaultSupplies.formula, ...(rawSupplies.formula || {}) },
+    };
+
     return {
       baby: BABY_PROFILE.name,
       logs: mappedLogs,
       dailyRoutine,
       schedules,
       photos,
+      photoCommentsByPhoto,
       notes,
       growth,
       milestones,
       checkups,
+      teeth,
       settings: {
         feedReminderEnabled: st.feed_reminder_enabled !== undefined ? Boolean(st.feed_reminder_enabled) : true,
         feedReminderLabel: st.feed_reminder_label || 'tomar leche',
@@ -361,6 +405,7 @@
         babyBirthDate: st.baby_birth_date || null,
         activeTimers: st.active_timers && typeof st.active_timers === 'object' ? st.active_timers : {},
         lastBreastSide: st.last_breast_side || null,
+        supplies,
       },
     };
   }
@@ -683,6 +728,51 @@
     if (error) throw new Error(error.message);
   }
 
+  async function updateSupplies(supplies) {
+    const sb = getClient();
+    const { error } = await sb
+      .from('elian_settings')
+      .update({ supplies, updated_at: new Date().toISOString() })
+      .eq('id', 1);
+    if (error) throw new Error(error.message);
+  }
+
+  async function updatePhotoReactions(photoId, reactions) {
+    const sb = getClient();
+    const { error } = await sb.from('elian_photos').update({ reactions }).eq('id', photoId);
+    if (error) throw new Error(error.message);
+  }
+
+  async function insertPhotoComment({ photoId, comment, authorName, userId }) {
+    const sb = getClient();
+    const { error } = await sb.from('photo_comments').insert({
+      photo_id: photoId,
+      comment: String(comment || '').trim().slice(0, 400),
+      author_name: authorName || 'Cuidador',
+      created_by: userId || null,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async function deletePhotoComment(commentId) {
+    const sb = getClient();
+    const { error } = await sb.from('photo_comments').delete().eq('id', commentId);
+    if (error) throw new Error(error.message);
+  }
+
+  async function updateTooth(id, { erupted, eruptedAt, note, caregiverName }) {
+    const sb = getClient();
+    const dbPatch = {
+      erupted: Boolean(erupted),
+      erupted_at: erupted ? eruptedAt || new Date().toISOString().slice(0, 10) : null,
+      caregiver_name: erupted ? caregiverName || null : null,
+      updated_at: new Date().toISOString(),
+    };
+    if (note !== undefined) dbPatch.note = String(note || '').trim();
+    const { error } = await sb.from('baby_teeth').update(dbPatch).eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+
   // ==========================================================================
   // Web Push real (iPhone PWA + Android + Desktop en segundo plano)
   // ==========================================================================
@@ -761,6 +851,8 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'growth_records' }, trigger)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_milestones' }, trigger)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_checkups' }, trigger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'photo_comments' }, trigger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_teeth' }, trigger)
       .subscribe();
 
     return () => {
@@ -1372,6 +1464,11 @@
     deleteGrowthRecord,
     updateMilestone,
     updateCheckup,
+    updateSupplies,
+    updatePhotoReactions,
+    insertPhotoComment,
+    deletePhotoComment,
+    updateTooth,
     getPushStatus,
     subscribeDevicePush,
     unsubscribeDevicePush,

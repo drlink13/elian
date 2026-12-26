@@ -11,11 +11,11 @@
   <meta name="apple-mobile-web-app-title" content="Elian" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-  <link rel="manifest" href="./manifest.json?v=20261226-15" />
+  <link rel="manifest" href="./manifest.json?v=20261226-17" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,800;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261226-16" />
+  <link rel="stylesheet" href="./styles.css?v=20261226-17" />
 </head>
 <body>
   <!-- ====================================================================
@@ -179,6 +179,9 @@
             </div>
           </div>
         </section>
+
+        <!-- Aviso automático solo cuando queda poco stock de pañales o fórmula -->
+        <section id="low-stock-banner" class="card low-stock-banner hidden"></section>
 
         <!-- Ventana de vigilia inteligente (estilo Huckleberry) -->
         <section id="wake-window-card" class="wake-window-card hidden"></section>
@@ -463,8 +466,26 @@
           </div>
         </div>
 
-        <!-- Subvista 2C: Semanas Mágicas (Saltos de desarrollo) e Hitos 0–12m -->
+        <!-- Subvista 2C: Odontograma, Semanas Mágicas e Hitos 0–12m -->
         <div id="control-dev-view" class="hidden">
+          <!-- Mapa visual interactivo de dientecitos (20 dientes de leche) -->
+          <div class="card teeth-card">
+            <div class="card-head">
+              <div>
+                <h2>🦷 Mapa de dientecitos</h2>
+                <span id="teeth-progress-meta" class="card-meta">0 de 20 dientecitos</span>
+              </div>
+              <span class="role-tag">Toca un diente</span>
+            </div>
+            <div class="progress-wrap" style="margin-top:0; margin-bottom:12px;">
+              <div class="progress-track">
+                <div id="teeth-progress-fill" class="progress-fill" style="width:0%"></div>
+              </div>
+            </div>
+            <div id="teeth-chart-wrap" class="teeth-chart-wrap"></div>
+            <div id="teeth-erupted-list" class="teeth-erupted-list"></div>
+          </div>
+
           <div id="wonder-weeks-card" class="card wonder-card"></div>
 
           <div class="card">
@@ -496,9 +517,10 @@
             </div>
           </div>
 
-          <div class="segment-bar" role="tablist">
+          <div class="segment-bar cols-3" role="tablist">
             <button id="seg-plan-schedules" class="segment-btn active" type="button" data-plan-view="schedules">Indicaciones</button>
-            <button id="seg-plan-reminders" class="segment-btn" type="button" data-plan-view="reminders">Recordatorios diarios</button>
+            <button id="seg-plan-reminders" class="segment-btn" type="button" data-plan-view="reminders">Recordatorios</button>
+            <button id="seg-plan-supplies" class="segment-btn" type="button" data-plan-view="supplies">Insumos</button>
           </div>
         </div>
 
@@ -647,6 +669,20 @@
               </div>
               <button class="btn btn-primary btn-block" type="submit">Agregar recordatorio diario</button>
             </form>
+          </div>
+        </div>
+
+        <!-- Subvista 3C: Stock de Pañales y Fórmula con descuento automático -->
+        <div id="plan-supplies-view" class="hidden">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Stock de pañales y fórmula</h2>
+                <span class="card-meta">Se descuenta automáticamente al registrar</span>
+              </div>
+              <button id="btn-edit-supplies" class="btn btn-secondary btn-xs" type="button">Configurar</button>
+            </div>
+            <div id="supplies-cards-grid" class="supplies-grid"></div>
           </div>
         </div>
       </section>
@@ -1061,8 +1097,19 @@
         <video id="photo-viewer-video" class="hidden" controls playsinline preload="metadata"></video>
       </div>
       <p id="photo-viewer-status" class="photo-viewer-status"></p>
-      <div id="photo-viewer-meta" style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:14px;"></div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <div id="photo-viewer-meta" style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:10px;"></div>
+
+      <!-- Reacciones y comentarios familiares (estilo Tinybeans) -->
+      <div class="photo-social-box">
+        <div id="photo-viewer-reactions" class="reaction-bar"></div>
+        <div id="photo-viewer-comments-list" class="photo-comments-list"></div>
+        <form id="photo-comment-form" class="photo-comment-form">
+          <input id="photo-comment-input" class="input" type="text" maxlength="350" placeholder="Escribe un comentario familiar..." required />
+          <button class="btn btn-primary btn-sm" type="submit">Enviar</button>
+        </form>
+      </div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
         <a id="photo-viewer-drive-link" class="btn btn-secondary btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none; flex:1;">Abrir original</a>
         <button id="photo-viewer-delete" class="btn btn-danger-soft btn-sm" type="button" style="flex:1;">Eliminar</button>
       </div>
@@ -1095,11 +1142,11 @@
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-  <script defer src="./js/schedule.js?v=20261226-16"></script>
-  <script defer src="./js/storage.js?v=20261226-16"></script>
-  <script defer src="./js/charts.js?v=20261226-16"></script>
-  <script defer src="./js/baby3d.js?v=20261226-16"></script>
-  <script defer src="./js/whitenoise.js?v=20261226-16"></script>
-  <script defer src="./js/app.js?v=20261226-16"></script>
+  <script defer src="./js/schedule.js?v=20261226-17"></script>
+  <script defer src="./js/storage.js?v=20261226-17"></script>
+  <script defer src="./js/charts.js?v=20261226-17"></script>
+  <script defer src="./js/baby3d.js?v=20261226-17"></script>
+  <script defer src="./js/whitenoise.js?v=20261226-17"></script>
+  <script defer src="./js/app.js?v=20261226-17"></script>
 </body>
 </html>

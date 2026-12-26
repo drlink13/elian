@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,800;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261226-19" />
+  <link rel="stylesheet" href="./styles.css?v=20261226-20" />
 </head>
 <body>
   <!-- ====================================================================
@@ -672,17 +672,22 @@
           </div>
         </div>
 
-        <!-- Subvista 3C: Insumos (Pañales, Toallas húmedas, Fórmula con instrucciones y Recordatorios de compra) -->
+        <!-- Subvista 3C: Insumos (Pañales por marca/talla, Toallas por marca, Fórmula en gramos/scoops y Compras) -->
         <div id="plan-supplies-view" class="hidden">
           <div class="card">
             <div class="card-head">
               <div>
                 <h2>Pañales, toallas y fórmula</h2>
-                <span class="card-meta">Abierto / cerrado · Descuento automático</span>
+                <span class="card-meta">Separados por marca y talla · Fórmula en gramos y scoops</span>
               </div>
-              <button id="btn-edit-supplies" class="btn btn-secondary btn-xs" type="button">Editar todo</button>
+              <button id="btn-clear-all-supplies" class="btn btn-danger-soft btn-xs hidden" type="button">Eliminar todo</button>
             </div>
-            <div id="supplies-cards-grid" class="supplies-grid"></div>
+            <div class="supplies-add-bar">
+              <button id="btn-add-supply-diaper" class="btn btn-primary btn-xs" type="button">+ Pañales</button>
+              <button id="btn-add-supply-wipes" class="btn btn-secondary btn-xs" type="button">+ Toallas</button>
+              <button id="btn-add-supply-formula" class="btn btn-secondary btn-xs" type="button">+ Fórmula</button>
+            </div>
+            <div id="supplies-sections" class="supplies-sections"></div>
           </div>
 
           <div class="card">
@@ -1156,11 +1161,11 @@
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-  <script defer src="./js/schedule.js?v=20261226-19"></script>
-  <script defer src="./js/storage.js?v=20261226-19"></script>
-  <script defer src="./js/charts.js?v=20261226-19"></script>
-  <script defer src="./js/baby3d.js?v=20261226-19"></script>
-  <script defer src="./js/whitenoise.js?v=20261226-19"></script>
-  <script defer src="./js/app.js?v=20261226-19"></script>
+  <script defer src="./js/schedule.js?v=20261226-20"></script>
+  <script defer src="./js/storage.js?v=20261226-20"></script>
+  <script defer src="./js/charts.js?v=20261226-20"></script>
+  <script defer src="./js/baby3d.js?v=20261226-20"></script>
+  <script defer src="./js/whitenoise.js?v=20261226-20"></script>
+  <script defer src="./js/app.js?v=20261226-20"></script>
 </body>
 </html>

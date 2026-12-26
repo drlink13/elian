@@ -373,97 +373,47 @@
     }));
 
     const st = settingsRes.data || {};
-    const defaultSupplies = {
-      diapers: {
-        brand: '',
-        size: 'RN',
-        openCount: 40,
-        closedPacks: 1,
-        packSize: 40,
-        lowThreshold: 15,
-      },
-      wipes: {
-        brand: '',
-        openCount: 60,
-        closedPacks: 2,
-        packSize: 60,
-        lowThreshold: 20,
-      },
-      formula: {
-        brand: 'SIMILAC 1',
-        presentation: '400 g',
-        openRemainingGr: 400,
-        closedCans: 1,
-        canGrams: 400,
-        lowThresholdGr: 100,
-        scoopGrams: 4.4,
-        scoopWaterMl: 30,
-        defaultFeedMl: 45,
-        instructions:
-          '1 medida rasa (4.4 g) por cada 30 ml de agua hervida tibia (aprox. 40 °C). Agitar bien y verificar temperatura en la muñeca antes de dar.',
-      },
-    };
     const rawSupplies = st.supplies && typeof st.supplies === 'object' ? st.supplies : {};
-    const rawD = rawSupplies.diapers || {};
-    const rawW = rawSupplies.wipes || {};
-    const rawF = rawSupplies.formula || {};
-    const presGrMatch = String(rawF.presentation || '').match(/(\d+(?:[.,]\d+)?)\s*(?:g|gr)\b/i);
-    const inferredCanGr =
-      rawF.canGrams !== undefined
-        ? Number(rawF.canGrams)
-        : presGrMatch
-        ? Math.round(Number(presGrMatch[1].replace(',', '.')))
-        : defaultSupplies.formula.canGrams;
-    const oldOpenMl =
-      rawF.openRemainingMl !== undefined
-        ? Number(rawF.openRemainingMl)
-        : rawF.remainingMl !== undefined
-        ? Number(rawF.remainingMl)
-        : null;
-    const oldCanMl = rawF.canMl ? Number(rawF.canMl) : 2800;
-    const inferredOpenGr =
-      rawF.openRemainingGr !== undefined
-        ? Number(rawF.openRemainingGr)
-        : oldOpenMl !== null && oldCanMl > 0
-        ? Math.round((oldOpenMl / oldCanMl) * inferredCanGr * 10) / 10
-        : inferredCanGr;
+    // Estructura v2: listas separadas por marca/talla y sin datos imaginarios por defecto
+    const normalizeDiaperItem = (d, idx) => ({
+      id: String(d.id || `dip_${idx + 1}`),
+      brand: String(d.brand || '').trim(),
+      size: String(d.size || 'RN').trim() || 'RN',
+      openCount: Math.max(0, Math.round(Number(d.openCount ?? 0))),
+      closedPacks: Math.max(0, Math.round(Number(d.closedPacks ?? 0))),
+      packSize: Math.max(1, Math.round(Number(d.packSize || 40))),
+      lowThreshold: Math.max(1, Math.round(Number(d.lowThreshold || 15))),
+    });
+    const normalizeWipesItem = (w, idx) => ({
+      id: String(w.id || `wip_${idx + 1}`),
+      brand: String(w.brand || '').trim(),
+      openCount: Math.max(0, Math.round(Number(w.openCount ?? 0))),
+      closedPacks: Math.max(0, Math.round(Number(w.closedPacks ?? 0))),
+      packSize: Math.max(1, Math.round(Number(w.packSize || 60))),
+      lowThreshold: Math.max(1, Math.round(Number(w.lowThreshold || 20))),
+    });
+    const normalizeFormulaItem = (f, idx) => ({
+      id: String(f.id || `frm_${idx + 1}`),
+      brand: String(f.brand || 'Fórmula').trim() || 'Fórmula',
+      openRemainingGr: Math.max(0, Math.round(Number(f.openRemainingGr ?? 0) * 10) / 10),
+      closedCans: Math.max(0, Math.round(Number(f.closedCans ?? 0))),
+      canGrams: Math.max(50, Math.round(Number(f.canGrams || 400))),
+      scoopGrams: Math.max(0.5, Math.round(Number(f.scoopGrams || 8.8) * 10) / 10),
+      scoopYieldMl: Math.max(10, Math.round(Number(f.scoopYieldMl || 60))),
+      lowThresholdGr: Math.max(10, Math.round(Number(f.lowThresholdGr ?? 100))),
+      instructions: String(f.instructions || '').trim(),
+      active: Boolean(f.active),
+    });
+
     const supplies = {
-      diapers: {
-        ...defaultSupplies.diapers,
-        ...rawD,
-        // Compatibilidad con campo anterior 'count'
-        openCount: rawD.openCount !== undefined ? Number(rawD.openCount) : rawD.count !== undefined ? Number(rawD.count) : defaultSupplies.diapers.openCount,
-        closedPacks: rawD.closedPacks !== undefined ? Number(rawD.closedPacks) : defaultSupplies.diapers.closedPacks,
-      },
-      wipes: {
-        ...defaultSupplies.wipes,
-        ...rawW,
-        openCount: rawW.openCount !== undefined ? Number(rawW.openCount) : defaultSupplies.wipes.openCount,
-        closedPacks: rawW.closedPacks !== undefined ? Number(rawW.closedPacks) : defaultSupplies.wipes.closedPacks,
-      },
-      formula: {
-        ...defaultSupplies.formula,
-        ...rawF,
-        // Compatibilidad con campos anteriores ('name', 'remainingMl', 'openRemainingMl', 'cansReserve')
-        brand: rawF.brand !== undefined ? rawF.brand : rawF.name || defaultSupplies.formula.brand,
-        canGrams: Math.max(50, inferredCanGr || defaultSupplies.formula.canGrams),
-        openRemainingGr: Math.max(0, Number.isFinite(inferredOpenGr) ? inferredOpenGr : defaultSupplies.formula.openRemainingGr),
-        lowThresholdGr:
-          rawF.lowThresholdGr !== undefined
-            ? Number(rawF.lowThresholdGr)
-            : defaultSupplies.formula.lowThresholdGr,
-        scoopGrams:
-          rawF.scoopGrams !== undefined && Number(rawF.scoopGrams) > 0
-            ? Number(rawF.scoopGrams)
-            : defaultSupplies.formula.scoopGrams,
-        closedCans:
-          rawF.closedCans !== undefined
-            ? Number(rawF.closedCans)
-            : rawF.cansReserve !== undefined
-            ? Number(rawF.cansReserve)
-            : defaultSupplies.formula.closedCans,
-      },
+      version: 2,
+      diapers: Array.isArray(rawSupplies.diapers) ? rawSupplies.diapers.map(normalizeDiaperItem) : [],
+      wipes: Array.isArray(rawSupplies.wipes) ? rawSupplies.wipes.map(normalizeWipesItem) : [],
+      formulas: Array.isArray(rawSupplies.formulas) ? rawSupplies.formulas.map(normalizeFormulaItem) : [],
     };
+    if (supplies.formulas.length > 0 && !supplies.formulas.some((f) => f.active)) {
+      supplies.formulas[0].active = true;
+    }
 
     return {
       baby: BABY_PROFILE.name,

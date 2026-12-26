@@ -2893,9 +2893,9 @@ button {
 .action-tile.cat-med .quick-icon-badge { background: #f2e4d3; border-color: rgba(191, 165, 122, 0.48); }
 .action-tile.cat-photo .quick-icon-badge { background: #d7eef9; border-color: rgba(58, 124, 165, 0.3); }
 
-/* Escenario 3D Pixar Animado de Elian */
+/* Escenario WebGL Three.js 3D real de Elian (cero deformación de aspecto) */
 .baby3d-hero-card {
-  background: #fff7ea;
+  background: linear-gradient(180deg, #fffaf1 0%, #fffdf9 100%);
   border: 1.5px solid rgba(191, 165, 122, 0.48);
   border-radius: 30px 30px 22px 22px;
   box-shadow: var(--shadow-sm);
@@ -2910,20 +2910,23 @@ button {
 .baby3d-stage {
   position: relative;
   width: 100%;
-  height: 290px;
+  height: 295px;
   border-radius: 24px;
-  background: radial-gradient(circle at 50% 48%, #fffaf2 0%, #fff7ea 68%, rgba(183, 223, 242, 0.25) 100%);
+  background:
+    radial-gradient(circle at 50% 45%, rgba(183, 223, 242, 0.45) 0%, rgba(255, 247, 234, 0.85) 62%, rgba(191, 165, 122, 0.14) 100%);
   overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   touch-action: pan-y;
   cursor: grab;
   margin: 8px 0 12px;
 }
 
 [data-theme="night"] .baby3d-stage {
-  background: radial-gradient(circle at 50% 48%, #fff7ea 0%, #f5ebd9 74%, rgba(21, 48, 71, 0.9) 100%);
+  background:
+    radial-gradient(circle at 50% 45%, rgba(58, 124, 165, 0.42) 0%, rgba(21, 48, 71, 0.92) 72%);
+}
+
+.baby3d-webgl-canvas {
+  display: block;
 }
 
 .baby3d-aura {

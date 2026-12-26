@@ -336,7 +336,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-15');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-16');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -1600,8 +1600,8 @@
     }
     if ($('baby3d-stage-sub')) {
       $('baby3d-stage-sub').textContent = isSimulating
-        ? `Simulación de crecimiento · Mueve el dedo para inclinar en 3D`
-        : `${stage.subtitle} · Toca y mueve para efecto 3D`;
+        ? `Simulación de crecimiento · Arrastra para girar 360° o toca para animar`
+        : `${stage.subtitle}`;
     }
     if ($('baby3d-sim-label')) {
       $('baby3d-sim-label').textContent = isSimulating

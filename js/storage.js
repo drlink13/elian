@@ -374,13 +374,70 @@
 
     const st = settingsRes.data || {};
     const defaultSupplies = {
-      diapers: { count: 40, size: 'RN', lowThreshold: 15, packSize: 40 },
-      formula: { name: 'SIMILAC 1', remainingMl: 2800, canMl: 2800, cansReserve: 1, lowThresholdMl: 450 },
+      diapers: {
+        brand: '',
+        size: 'RN',
+        openCount: 40,
+        closedPacks: 1,
+        packSize: 40,
+        lowThreshold: 15,
+      },
+      wipes: {
+        brand: '',
+        openCount: 60,
+        closedPacks: 2,
+        packSize: 60,
+        lowThreshold: 20,
+      },
+      formula: {
+        brand: 'SIMILAC 1',
+        presentation: '400 g',
+        openRemainingMl: 2800,
+        closedCans: 1,
+        canMl: 2800,
+        lowThresholdMl: 450,
+        scoopWaterMl: 30,
+        defaultFeedMl: 45,
+        instructions:
+          '1 medida rasa por cada 30 ml de agua hervida tibia (aprox. 40 °C). Agitar bien y verificar temperatura en la muñeca antes de dar.',
+      },
     };
     const rawSupplies = st.supplies && typeof st.supplies === 'object' ? st.supplies : {};
+    const rawD = rawSupplies.diapers || {};
+    const rawW = rawSupplies.wipes || {};
+    const rawF = rawSupplies.formula || {};
     const supplies = {
-      diapers: { ...defaultSupplies.diapers, ...(rawSupplies.diapers || {}) },
-      formula: { ...defaultSupplies.formula, ...(rawSupplies.formula || {}) },
+      diapers: {
+        ...defaultSupplies.diapers,
+        ...rawD,
+        // Compatibilidad con campo anterior 'count'
+        openCount: rawD.openCount !== undefined ? Number(rawD.openCount) : rawD.count !== undefined ? Number(rawD.count) : defaultSupplies.diapers.openCount,
+        closedPacks: rawD.closedPacks !== undefined ? Number(rawD.closedPacks) : defaultSupplies.diapers.closedPacks,
+      },
+      wipes: {
+        ...defaultSupplies.wipes,
+        ...rawW,
+        openCount: rawW.openCount !== undefined ? Number(rawW.openCount) : defaultSupplies.wipes.openCount,
+        closedPacks: rawW.closedPacks !== undefined ? Number(rawW.closedPacks) : defaultSupplies.wipes.closedPacks,
+      },
+      formula: {
+        ...defaultSupplies.formula,
+        ...rawF,
+        // Compatibilidad con campos anteriores 'name', 'remainingMl', 'cansReserve'
+        brand: rawF.brand !== undefined ? rawF.brand : rawF.name || defaultSupplies.formula.brand,
+        openRemainingMl:
+          rawF.openRemainingMl !== undefined
+            ? Number(rawF.openRemainingMl)
+            : rawF.remainingMl !== undefined
+            ? Number(rawF.remainingMl)
+            : defaultSupplies.formula.openRemainingMl,
+        closedCans:
+          rawF.closedCans !== undefined
+            ? Number(rawF.closedCans)
+            : rawF.cansReserve !== undefined
+            ? Number(rawF.cansReserve)
+            : defaultSupplies.formula.closedCans,
+      },
     };
 
     return {

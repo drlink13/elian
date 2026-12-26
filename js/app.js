@@ -252,13 +252,67 @@
     return fallback;
   }
 
-  async function consumeSupply(kind, amountMl = 45) {
+  function formatScoopsForMl(ml, scoopWaterMl = 30) {
+    const ratio = Math.max(10, Number(scoopWaterMl) || 30);
+    const val = Number(ml) / ratio;
+    if (!Number.isFinite(val) || val <= 0) return '';
+    const rounded = Math.round(val * 10) / 10;
+    return `${rounded} ${rounded === 1 ? 'medida' : 'medidas'}`;
+  }
+
+  function buildFormulaGuideHtml(targetMl = null, withQuickChips = false) {
+    const f = state.data?.settings?.supplies?.formula;
+    if (!f) return '';
+    const brandTitle = [f.brand || 'Fórmula', f.presentation || ''].filter(Boolean).join(' · ');
+    const ratio = Math.max(10, Number(f.scoopWaterMl) || 30);
+    const openMl = Number(f.openRemainingMl || 0);
+    const closed = Number(f.closedCans || 0);
+    const targetChip =
+      targetMl && Number(targetMl) > 0
+        ? `<span class="status-tag pending num">${targetMl} ml = ${formatScoopsForMl(targetMl, ratio)}</span>`
+        : `<span class="status-tag pending num">${openMl} ml abierto · ${closed} cerrado(s)</span>`;
+
+    const presets = [30, 45, 60, 90, 120];
+    const chipsHtml = withQuickChips
+      ? `<div class="formula-ratio-chips">
+          ${presets
+            .map(
+              (ml) =>
+                `<button type="button" class="chip chip-sm" data-formula-preset-ml="${ml}">${ml} ml (${formatScoopsForMl(
+                  ml,
+                  ratio
+                )})</button>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
+    return `
+      <div class="formula-guide-box">
+        <div class="formula-guide-head">
+          <strong>📘 ${escapeHtml(brandTitle)}</strong>
+          ${targetChip}
+        </div>
+        <p class="formula-guide-text">${escapeHtml(
+          f.instructions || 'Sin instrucciones cargadas. Agrégalas en Plan → Insumos.'
+        )}</p>
+        ${chipsHtml}
+      </div>
+    `;
+  }
+
+  async function consumeSupply(kind, opts = {}) {
     if (!state.data?.settings?.supplies) return;
     const sup = JSON.parse(JSON.stringify(state.data.settings.supplies));
     if (kind === 'diaper') {
-      sup.diapers.count = Math.max(0, Number(sup.diapers.count || 0) - 1);
+      sup.diapers.openCount = Math.max(0, Number(sup.diapers.openCount || 0) - 1);
+      const wipesUsed = opts.poop ? 4 : 2;
+      if (sup.wipes) {
+        sup.wipes.openCount = Math.max(0, Number(sup.wipes.openCount || 0) - wipesUsed);
+      }
     } else if (kind === 'formula') {
-      sup.formula.remainingMl = Math.max(0, Number(sup.formula.remainingMl || 0) - Math.max(5, Number(amountMl) || 45));
+      const ml = Math.max(5, Number(opts.ml || sup.formula.defaultFeedMl || 45));
+      sup.formula.openRemainingMl = Math.max(0, Number(sup.formula.openRemainingMl || 0) - ml);
     } else {
       return;
     }
@@ -391,7 +445,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-17');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-18');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -1701,34 +1755,51 @@
   }
 
   // ==========================================================================
-  // #5 Stock de Insumos (Pañales y Fórmula con alerta y descuento automático)
+  // #5 Stock de Insumos (Pañales, Toallas húmedas, Fórmula con instrucciones y Compras)
   // ==========================================================================
   function renderLowStockBanner() {
     const banner = $('low-stock-banner');
     if (!banner || !state.data?.settings?.supplies) return;
-    const { diapers, formula } = state.data.settings.supplies;
-    const lowDiapers = Number(diapers.count || 0) <= Number(diapers.lowThreshold || 15);
-    const lowFormula = Number(formula.remainingMl || 0) <= Number(formula.lowThresholdMl || 450);
+    const { diapers, wipes, formula } = state.data.settings.supplies;
+    const dOpen = Number(diapers.openCount || 0);
+    const dClosed = Number(diapers.closedPacks || 0);
+    const wOpen = Number(wipes?.openCount || 0);
+    const wClosed = Number(wipes?.closedPacks || 0);
+    const fOpen = Number(formula.openRemainingMl || 0);
+    const fClosed = Number(formula.closedCans || 0);
 
-    if (!lowDiapers && !lowFormula) {
+    const lowDiapers = dOpen <= Number(diapers.lowThreshold || 15);
+    const lowWipes = wOpen <= Number(wipes?.lowThreshold || 20);
+    const lowFormula = fOpen <= Number(formula.lowThresholdMl || 450);
+
+    if (!lowDiapers && !lowWipes && !lowFormula) {
       banner.classList.add('hidden');
       return;
     }
 
     const warnings = [];
-    if (lowDiapers) warnings.push(`Pañales talla ${diapers.size || 'RN'}: quedan ${diapers.count}`);
-    if (lowFormula) warnings.push(`${formula.name || 'Fórmula'}: quedan ${formula.remainingMl} ml`);
+    if (lowDiapers) {
+      const dLabel = [diapers.brand, `talla ${diapers.size || 'RN'}`].filter(Boolean).join(' ');
+      warnings.push(`Pañales ${dLabel}: ${dOpen} abierto (${dClosed} cerr.)`);
+    }
+    if (lowWipes) {
+      const wLabel = wipes?.brand ? ` ${wipes.brand}` : '';
+      warnings.push(`Toallas húmedas${wLabel}: ${wOpen} abierto (${wClosed} cerr.)`);
+    }
+    if (lowFormula) {
+      warnings.push(`${formula.brand || 'Fórmula'}: ${fOpen} ml abierto (${fClosed} cerr.)`);
+    }
 
     banner.classList.remove('hidden');
     banner.innerHTML = `
       <div class="low-stock-row">
         <div style="flex:1; min-width:180px;">
-          <strong style="display:block; font-size:0.86rem; color:var(--text-primary);">⚠️ Stock bajo de insumos</strong>
+          <strong style="display:block; font-size:0.86rem; color:var(--text-primary);">⚠️ Revisar insumos</strong>
           <span style="font-size:0.78rem; color:var(--text-secondary);">${escapeHtml(warnings.join(' · '))}</span>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-primary btn-xs" id="btn-lowstock-goto">Reponer</button>
-          <button type="button" class="btn btn-secondary btn-xs" id="btn-lowstock-note">+ Compras</button>
+          <button type="button" class="btn btn-primary btn-xs" id="btn-lowstock-goto">Ver insumos</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-lowstock-note">+ Comprar</button>
         </div>
       </div>
     `;
@@ -1737,64 +1808,175 @@
   function renderSuppliesView() {
     const grid = $('supplies-cards-grid');
     if (!grid || !state.data?.settings?.supplies) return;
-    const { diapers, formula } = state.data.settings.supplies;
+    const { diapers, wipes, formula } = state.data.settings.supplies;
 
-    const dCount = Number(diapers.count || 0);
+    // 1. Pañales
+    const dOpen = Number(diapers.openCount || 0);
+    const dClosed = Number(diapers.closedPacks || 0);
     const dPack = Math.max(1, Number(diapers.packSize || 40));
-    const dLow = dCount <= Number(diapers.lowThreshold || 15);
-    const dPct = Math.min(100, Math.round((dCount / dPack) * 100));
+    const dTotal = dOpen + dClosed * dPack;
+    const dLow = dOpen <= Number(diapers.lowThreshold || 15);
+    const dPct = Math.min(100, Math.round((dOpen / dPack) * 100));
+    const dMeta = [diapers.brand ? `Marca: ${diapers.brand}` : 'Sin marca', `Talla ${diapers.size || 'RN'}`].join(' · ');
 
-    const fMl = Number(formula.remainingMl || 0);
+    // 2. Toallas húmedas
+    const wOpen = Number(wipes?.openCount || 0);
+    const wClosed = Number(wipes?.closedPacks || 0);
+    const wPack = Math.max(1, Number(wipes?.packSize || 60));
+    const wTotal = wOpen + wClosed * wPack;
+    const wLow = wOpen <= Number(wipes?.lowThreshold || 20);
+    const wPct = Math.min(100, Math.round((wOpen / wPack) * 100));
+    const wMeta = wipes?.brand ? `Marca: ${wipes.brand}` : 'Sin marca · Descuenta 2–4 por pañal';
+
+    // 3. Fórmula
+    const fOpen = Number(formula.openRemainingMl || 0);
+    const fClosed = Number(formula.closedCans || 0);
     const fCan = Math.max(100, Number(formula.canMl || 2800));
-    const fRes = Math.max(0, Number(formula.cansReserve || 0));
-    const fLow = fMl <= Number(formula.lowThresholdMl || 450);
-    const fPct = Math.min(100, Math.round((fMl / fCan) * 100));
-    const estFeeds = Math.floor(fMl / 45);
+    const fTotalMl = fOpen + fClosed * fCan;
+    const fLow = fOpen <= Number(formula.lowThresholdMl || 450);
+    const fPct = Math.min(100, Math.round((fOpen / fCan) * 100));
+    const defFeed = Math.max(15, Number(formula.defaultFeedMl || 45));
+    const estFeedsOpen = Math.floor(fOpen / defFeed);
+    const fTitle = [formula.brand || 'Fórmula', formula.presentation || ''].filter(Boolean).join(' · ');
 
     grid.innerHTML = `
       <article class="supply-box ${dLow ? 'low' : ''}">
         <div class="supply-top">
           <div>
-            <div class="supply-title">🧷 Pañales (Talla ${escapeHtml(diapers.size || 'RN')})</div>
-            <div class="supply-sub">Aviso automático al quedar ≤ ${diapers.lowThreshold || 15}</div>
+            <div class="supply-title">🧷 Pañales</div>
+            <div class="supply-sub" style="margin:2px 0 0;">${escapeHtml(dMeta)}</div>
           </div>
-          <span class="status-tag ${dLow ? 'overdue' : 'done'}">${dLow ? 'Stock bajo' : 'OK'}</span>
+          <span class="status-tag ${dLow ? 'overdue' : 'done'}">${dLow ? (dClosed > 0 ? 'Abrir cerrado' : 'Comprar') : 'OK'}</span>
         </div>
-        <div class="supply-big-num num">${dCount} unid.</div>
-        <div class="progress-wrap" style="margin:8px 0 6px;">
-          <div class="progress-track">
-            <div class="progress-fill" style="width:${dPct}%"></div>
+
+        <div class="supply-split-stats">
+          <div class="supply-stat-pill">
+            <span>Abierto</span>
+            <strong class="num">${dOpen} u.</strong>
+            <small>Total: ${dTotal} u.</small>
           </div>
+          <div class="supply-stat-pill">
+            <span>Cerrados</span>
+            <strong class="num">${dClosed} paq.</strong>
+            <small>${dPack} u. c/u</small>
+          </div>
+        </div>
+
+        <div class="progress-wrap" style="margin:6px 0;">
+          <div class="progress-track"><div class="progress-fill" style="width:${dPct}%"></div></div>
         </div>
         <div class="supply-actions">
-          <button type="button" class="btn btn-primary btn-xs" data-supply-act="diapers-pack">+1 paquete (+${dPack})</button>
-          <button type="button" class="btn btn-secondary btn-xs" data-supply-act="diapers-plus">+1</button>
+          <button type="button" class="btn btn-primary btn-xs" data-supply-act="diapers-open">Abrir cerrado (+${dPack})</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-supply-act="diapers-add-closed">+1 cerrado</button>
           <button type="button" class="btn btn-ghost btn-xs" data-supply-act="diapers-minus">-1</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-supply-act="diapers-remind">🛒 Recordar</button>
         </div>
       </article>
 
-      <article class="supply-box ${fLow ? 'low' : ''}">
+      <article class="supply-box ${wLow ? 'low' : ''}">
         <div class="supply-top">
           <div>
-            <div class="supply-title">🍼 ${escapeHtml(formula.name || 'Fórmula')}</div>
-            <div class="supply-sub">Tarro abierto · ${fRes} ${fRes === 1 ? 'tarro' : 'tarros'} en reserva</div>
+            <div class="supply-title">🧻 Toallas húmedas</div>
+            <div class="supply-sub" style="margin:2px 0 0;">${escapeHtml(wMeta)}</div>
           </div>
-          <span class="status-tag ${fLow ? 'overdue' : 'done'}">${fLow ? 'Queda poco' : 'OK'}</span>
+          <span class="status-tag ${wLow ? 'overdue' : 'done'}">${wLow ? (wClosed > 0 ? 'Abrir cerrado' : 'Comprar') : 'OK'}</span>
         </div>
-        <div class="supply-big-num num">${fMl} ml</div>
-        <div class="supply-sub num" style="margin-top:2px;">≈ ${estFeeds} mamaderas de 45 ml restantes</div>
-        <div class="progress-wrap" style="margin:8px 0 6px;">
-          <div class="progress-track">
-            <div class="progress-fill" style="width:${fPct}%"></div>
+
+        <div class="supply-split-stats">
+          <div class="supply-stat-pill">
+            <span>Abierto</span>
+            <strong class="num">${wOpen} u.</strong>
+            <small>Total: ${wTotal} u.</small>
           </div>
+          <div class="supply-stat-pill">
+            <span>Cerrados</span>
+            <strong class="num">${wClosed} paq.</strong>
+            <small>${wPack} u. c/u</small>
+          </div>
+        </div>
+
+        <div class="progress-wrap" style="margin:6px 0;">
+          <div class="progress-track"><div class="progress-fill" style="width:${wPct}%"></div></div>
         </div>
         <div class="supply-actions">
-          <button type="button" class="btn btn-primary btn-xs" data-supply-act="formula-open">Abrir tarro (+${fCan} ml)</button>
-          <button type="button" class="btn btn-secondary btn-xs" data-supply-act="formula-reserve">+1 reserva</button>
-          <button type="button" class="btn btn-ghost btn-xs" data-supply-act="formula-minus">-45 ml</button>
+          <button type="button" class="btn btn-primary btn-xs" data-supply-act="wipes-open">Abrir cerrado (+${wPack})</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-supply-act="wipes-add-closed">+1 cerrado</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-supply-act="wipes-minus">-2</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-supply-act="wipes-remind">🛒 Recordar</button>
+        </div>
+      </article>
+
+      <article class="supply-box supply-card-full ${fLow ? 'low' : ''}">
+        <div class="supply-top">
+          <div>
+            <div class="supply-title">🍼 Fórmula activa · ${escapeHtml(fTitle)}</div>
+            <div class="supply-sub" style="margin:2px 0 0;">Vinculada automáticamente a comidas e indicaciones</div>
+          </div>
+          <span class="status-tag ${fLow ? 'overdue' : 'done'}">${fLow ? (fClosed > 0 ? 'Abrir tarro' : 'Comprar') : 'OK'}</span>
+        </div>
+
+        <div class="supply-split-stats">
+          <div class="supply-stat-pill">
+            <span>Tarro abierto</span>
+            <strong class="num">${fOpen} ml</strong>
+            <small>≈ ${estFeedsOpen} de ${defFeed} ml</small>
+          </div>
+          <div class="supply-stat-pill">
+            <span>Tarros cerrados</span>
+            <strong class="num">${fClosed} tarro(s)</strong>
+            <small>${fCan} ml c/u · Total ${fTotalMl} ml</small>
+          </div>
+        </div>
+
+        <div class="progress-wrap" style="margin:6px 0;">
+          <div class="progress-track"><div class="progress-fill" style="width:${fPct}%"></div></div>
+        </div>
+
+        ${buildFormulaGuideHtml(defFeed, false)}
+
+        <div class="supply-actions">
+          <button type="button" class="btn btn-primary btn-xs" data-supply-act="formula-open">Abrir tarro cerrado (+${fCan} ml)</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-supply-act="formula-add-closed">+1 tarro cerrado</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-supply-act="formula-minus">-${defFeed} ml</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-supply-act="formula-remind">🛒 Recordar</button>
         </div>
       </article>
     `;
+
+    renderSuppliesShoppingList();
+  }
+
+  function renderSuppliesShoppingList() {
+    const listEl = $('supplies-shopping-list');
+    const countEl = $('supplies-shopping-count');
+    if (!listEl || !state.data) return;
+
+    const shoppingNotes = (state.data.notes || []).filter((n) => n.category === 'compras');
+    const pending = shoppingNotes.filter((n) => !n.done);
+    if (countEl) {
+      countEl.textContent = `${pending.length} pendiente(s) por comprar`;
+    }
+
+    if (pending.length === 0) {
+      listEl.innerHTML = `<div class="empty-state" style="padding:14px 8px;">Sin compras pendientes. Usa el botón <strong>🛒 Recordar</strong> en cualquier insumo o escribe arriba.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = pending
+      .map(
+        (n) => `
+        <div class="item-row">
+          <div class="item-row-info">
+            <strong>🛒 ${escapeHtml(n.content)}</strong>
+            <span>Por ${escapeHtml(n.authorName)} · ${formatShortDate(n.updatedAt || n.createdAt)}</span>
+          </div>
+          <div class="item-row-actions">
+            <button type="button" class="btn btn-success btn-xs" data-note-toggle-done="${n.id}">Comprado ✓</button>
+            <button type="button" class="btn btn-danger-soft btn-xs" data-note-delete="${n.id}">×</button>
+          </div>
+        </div>`
+      )
+      .join('');
   }
 
   // ==========================================================================
@@ -2189,6 +2371,7 @@
   }
 
   function renderSharedNotes() {
+    renderSuppliesShoppingList();
     const container = $('shared-notes-list');
     if (!container || !state.data) return;
     const allNotes = state.data.notes || [];
@@ -2889,6 +3072,7 @@
     const bodyEl = $('log-modal-body');
 
     if (kind === 'feeding') {
+      const defFeedMl = state.data?.settings?.supplies?.formula?.defaultFeedMl || 45;
       titleEl.textContent = isEdit ? '🍼 Editar alimentación' : '🍼 Registrar alimentación';
       bodyEl.innerHTML = `
         <div class="field">
@@ -2905,6 +3089,10 @@
           </div>
         </div>
 
+        <div id="formula-guide-wrap" class="${state.modalContext.subType === 'formula' ? '' : 'hidden'}">
+          ${buildFormulaGuideHtml(null, true)}
+        </div>
+
         <div id="breast-side-wrap" class="field ${state.modalContext.subType === 'pecho' ? '' : 'hidden'}">
           <label>Lado del pecho</label>
           <div class="chip-group" id="modal-breast-side-chips">
@@ -2916,7 +3104,7 @@
 
         <div class="field">
           <label for="modal-amount">Cantidad o duración (opcional)</label>
-          <input id="modal-amount" class="input" type="text" value="${escapeHtml(editLog?.amount || '')}" placeholder="Ej. 120 ml, 15 min" />
+          <input id="modal-amount" class="input" type="text" value="${escapeHtml(editLog?.amount || '')}" placeholder="Ej. ${defFeedMl} ml, 15 min" />
         </div>
 
         ${timeFieldHtml(nowParts.date, nowParts.time)}
@@ -3202,56 +3390,130 @@
         ${mediaPickerHtml(false)}
       `;
     } else if (kind === 'edit-supplies') {
-      const sup = state.data?.settings?.supplies || {
-        diapers: { count: 40, size: 'RN', lowThreshold: 15, packSize: 40 },
-        formula: { name: 'SIMILAC 1', remainingMl: 2800, canMl: 2800, cansReserve: 1, lowThresholdMl: 450 },
+      const sup = state.data?.settings?.supplies || {};
+      const d = sup.diapers || { brand: '', size: 'RN', openCount: 40, closedPacks: 1, packSize: 40, lowThreshold: 15 };
+      const w = sup.wipes || { brand: '', openCount: 60, closedPacks: 2, packSize: 60, lowThreshold: 20 };
+      const f = sup.formula || {
+        brand: 'SIMILAC 1',
+        presentation: '400 g',
+        openRemainingMl: 2800,
+        closedCans: 1,
+        canMl: 2800,
+        lowThresholdMl: 450,
+        scoopWaterMl: 30,
+        defaultFeedMl: 45,
+        instructions: '',
       };
-      titleEl.textContent = '📦 Configurar stock de insumos';
+      titleEl.textContent = '📦 Editar pañales, toallas y fórmula';
       bodyEl.innerHTML = `
+        <h4 style="margin:0 0 8px; font-size:0.86rem; color:var(--accent-primary);">🧷 Pañales</h4>
         <div class="field-row">
           <div class="field">
-            <label for="sup-diapers-count">Pañales actuales</label>
-            <input id="sup-diapers-count" class="input num" type="number" min="0" max="500" value="${sup.diapers.count}" required />
+            <label for="sup-diapers-brand">Marca</label>
+            <input id="sup-diapers-brand" class="input" type="text" value="${escapeHtml(d.brand || '')}" placeholder="Ej. Pampers, Huggies..." />
           </div>
           <div class="field">
             <label for="sup-diapers-size">Talla</label>
-            <input id="sup-diapers-size" class="input" type="text" value="${escapeHtml(sup.diapers.size || 'RN')}" placeholder="RN, P, M..." />
+            <input id="sup-diapers-size" class="input" type="text" value="${escapeHtml(d.size || 'RN')}" placeholder="RN, P, M, G..." />
           </div>
         </div>
         <div class="field-row">
           <div class="field">
-            <label for="sup-diapers-pack">Unidades por paquete</label>
-            <input id="sup-diapers-pack" class="input num" type="number" min="1" max="200" value="${sup.diapers.packSize || 40}" required />
+            <label for="sup-diapers-open">Abierto (unidades)</label>
+            <input id="sup-diapers-open" class="input num" type="number" min="0" max="500" value="${d.openCount ?? 0}" required />
           </div>
           <div class="field">
-            <label for="sup-diapers-low">Avisar cuando queden ≤</label>
-            <input id="sup-diapers-low" class="input num" type="number" min="1" max="100" value="${sup.diapers.lowThreshold || 15}" required />
+            <label for="sup-diapers-closed">Cerrados (paquetes)</label>
+            <input id="sup-diapers-closed" class="input num" type="number" min="0" max="100" value="${d.closedPacks ?? 0}" required />
           </div>
         </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="sup-diapers-pack">Unid. por paquete cerrado</label>
+            <input id="sup-diapers-pack" class="input num" type="number" min="1" max="200" value="${d.packSize || 40}" required />
+          </div>
+          <div class="field">
+            <label for="sup-diapers-low">Avisar si abierto ≤</label>
+            <input id="sup-diapers-low" class="input num" type="number" min="1" max="100" value="${d.lowThreshold || 15}" required />
+          </div>
+        </div>
+
         <hr style="border:none; border-top:1px solid var(--border-hairline); margin:12px 0;" />
+
+        <h4 style="margin:0 0 8px; font-size:0.86rem; color:var(--accent-primary);">🧻 Toallas húmedas</h4>
         <div class="field">
-          <label for="sup-formula-name">Nombre de la fórmula</label>
-          <input id="sup-formula-name" class="input" type="text" value="${escapeHtml(sup.formula.name || 'SIMILAC 1')}" />
+          <label for="sup-wipes-brand">Marca</label>
+          <input id="sup-wipes-brand" class="input" type="text" value="${escapeHtml(w.brand || '')}" placeholder="Ej. WaterWipes, Huggies, Emubaby..." />
         </div>
         <div class="field-row">
           <div class="field">
-            <label for="sup-formula-ml">ml restantes (tarro abierto)</label>
-            <input id="sup-formula-ml" class="input num" type="number" min="0" max="15000" value="${sup.formula.remainingMl || 0}" required />
+            <label for="sup-wipes-open">Abierto (toallitas)</label>
+            <input id="sup-wipes-open" class="input num" type="number" min="0" max="500" value="${w.openCount ?? 0}" required />
           </div>
+          <div class="field">
+            <label for="sup-wipes-closed">Cerrados (paquetes)</label>
+            <input id="sup-wipes-closed" class="input num" type="number" min="0" max="100" value="${w.closedPacks ?? 0}" required />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="sup-wipes-pack">Unid. por paquete cerrado</label>
+            <input id="sup-wipes-pack" class="input num" type="number" min="1" max="300" value="${w.packSize || 60}" required />
+          </div>
+          <div class="field">
+            <label for="sup-wipes-low">Avisar si abierto ≤</label>
+            <input id="sup-wipes-low" class="input num" type="number" min="1" max="150" value="${w.lowThreshold || 20}" required />
+          </div>
+        </div>
+
+        <hr style="border:none; border-top:1px solid var(--border-hairline); margin:12px 0;" />
+
+        <h4 style="margin:0 0 8px; font-size:0.86rem; color:var(--accent-primary);">🍼 Fórmula activa e instrucciones</h4>
+        <div class="field-row">
+          <div class="field">
+            <label for="sup-formula-brand">Marca / Fórmula</label>
+            <input id="sup-formula-brand" class="input" type="text" value="${escapeHtml(f.brand || 'SIMILAC 1')}" placeholder="Ej. SIMILAC 1, NAN Pro..." />
+          </div>
+          <div class="field">
+            <label for="sup-formula-pres">Presentación</label>
+            <input id="sup-formula-pres" class="input" type="text" value="${escapeHtml(f.presentation || '')}" placeholder="Ej. 400 g, 850 g" />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="sup-formula-open">Tarro abierto (ml aprox.)</label>
+            <input id="sup-formula-open" class="input num" type="number" min="0" max="15000" value="${f.openRemainingMl ?? 0}" required />
+          </div>
+          <div class="field">
+            <label for="sup-formula-closed">Tarros cerrados</label>
+            <input id="sup-formula-closed" class="input num" type="number" min="0" max="50" value="${f.closedCans ?? 0}" required />
+          </div>
+        </div>
+        <div class="field-row">
           <div class="field">
             <label for="sup-formula-can">ml por tarro nuevo</label>
-            <input id="sup-formula-can" class="input num" type="number" min="100" max="15000" value="${sup.formula.canMl || 2800}" required />
+            <input id="sup-formula-can" class="input num" type="number" min="100" max="15000" value="${f.canMl || 2800}" required />
+          </div>
+          <div class="field">
+            <label for="sup-formula-low">Avisar si abierto ≤ ml</label>
+            <input id="sup-formula-low" class="input num" type="number" min="50" max="5000" value="${f.lowThresholdMl || 450}" required />
           </div>
         </div>
         <div class="field-row">
           <div class="field">
-            <label for="sup-formula-res">Tarros cerrados en reserva</label>
-            <input id="sup-formula-res" class="input num" type="number" min="0" max="30" value="${sup.formula.cansReserve || 0}" required />
+            <label for="sup-formula-ratio">ml de agua por 1 medida</label>
+            <input id="sup-formula-ratio" class="input num" type="number" min="10" max="120" value="${f.scoopWaterMl || 30}" required />
           </div>
           <div class="field">
-            <label for="sup-formula-low">Avisar si quedan ≤ ml</label>
-            <input id="sup-formula-low" class="input num" type="number" min="50" max="3000" value="${sup.formula.lowThresholdMl || 450}" required />
+            <label for="sup-formula-default-ml">Toma habitual (ml)</label>
+            <input id="sup-formula-default-ml" class="input num" type="number" min="10" max="400" value="${f.defaultFeedMl || 45}" required />
           </div>
+        </div>
+        <div class="field">
+          <label for="sup-formula-instructions">Instrucciones de uso y preparación (se vincula al dar fórmula)</label>
+          <textarea id="sup-formula-instructions" class="input" style="min-height:84px;" placeholder="Ej. 1 medida rasa por cada 30 ml de agua hervida tibia (40 °C). Agitar bien y probar temperatura.">${escapeHtml(
+            f.instructions || ''
+          )}</textarea>
         </div>
       `;
     } else if (kind === 'tooth') {
@@ -3369,23 +3631,36 @@
       if (ctx.kind === 'edit-supplies') {
         const nextSupplies = {
           diapers: {
-            count: Math.max(0, Math.round(Number($('sup-diapers-count')?.value || 0))),
+            brand: ($('sup-diapers-brand')?.value || '').trim(),
             size: ($('sup-diapers-size')?.value || 'RN').trim() || 'RN',
+            openCount: Math.max(0, Math.round(Number($('sup-diapers-open')?.value || 0))),
+            closedPacks: Math.max(0, Math.round(Number($('sup-diapers-closed')?.value || 0))),
             packSize: Math.max(1, Math.round(Number($('sup-diapers-pack')?.value || 40))),
             lowThreshold: Math.max(1, Math.round(Number($('sup-diapers-low')?.value || 15))),
           },
+          wipes: {
+            brand: ($('sup-wipes-brand')?.value || '').trim(),
+            openCount: Math.max(0, Math.round(Number($('sup-wipes-open')?.value || 0))),
+            closedPacks: Math.max(0, Math.round(Number($('sup-wipes-closed')?.value || 0))),
+            packSize: Math.max(1, Math.round(Number($('sup-wipes-pack')?.value || 60))),
+            lowThreshold: Math.max(1, Math.round(Number($('sup-wipes-low')?.value || 20))),
+          },
           formula: {
-            name: ($('sup-formula-name')?.value || 'SIMILAC 1').trim() || 'Fórmula',
-            remainingMl: Math.max(0, Math.round(Number($('sup-formula-ml')?.value || 0))),
+            brand: ($('sup-formula-brand')?.value || 'SIMILAC 1').trim() || 'Fórmula',
+            presentation: ($('sup-formula-pres')?.value || '').trim(),
+            openRemainingMl: Math.max(0, Math.round(Number($('sup-formula-open')?.value || 0))),
+            closedCans: Math.max(0, Math.round(Number($('sup-formula-closed')?.value || 0))),
             canMl: Math.max(100, Math.round(Number($('sup-formula-can')?.value || 2800))),
-            cansReserve: Math.max(0, Math.round(Number($('sup-formula-res')?.value || 0))),
             lowThresholdMl: Math.max(50, Math.round(Number($('sup-formula-low')?.value || 450))),
+            scoopWaterMl: Math.max(10, Math.round(Number($('sup-formula-ratio')?.value || 30))),
+            defaultFeedMl: Math.max(10, Math.round(Number($('sup-formula-default-ml')?.value || 45))),
+            instructions: ($('sup-formula-instructions')?.value || '').trim(),
           },
         };
         await updateSupplies(nextSupplies);
         closeLogModal();
         await refreshFromCloud(true);
-        showToast('Stock de insumos actualizado');
+        showToast('Insumos e instrucciones de fórmula actualizados');
         return;
       }
 
@@ -3484,7 +3759,8 @@
           );
           targetId = created.id;
           if (ctx.subType === 'formula') {
-            await consumeSupply('formula', parseFormulaMl(amount, 45));
+            const defMl = state.data?.settings?.supplies?.formula?.defaultFeedMl || 45;
+            await consumeSupply('formula', { ml: parseFormulaMl(amount, defMl) });
           }
         }
         if (breastSide === 'left' || breastSide === 'right') {
@@ -3537,7 +3813,6 @@
             state.user.id
           );
           targetId = created.id;
-          await consumeSupply('diaper');
         }
         if (mediaItems.length > 0) {
           submitBtn.textContent = 'Subiendo archivos...';
@@ -3592,7 +3867,6 @@
             state.user.id
           );
           targetId = created.id;
-          await consumeSupply('diaper');
         }
         if (mediaItems.length > 0) {
           submitBtn.textContent = 'Subiendo archivos...';
@@ -3632,7 +3906,7 @@
             state.user.id
           );
           targetId = created.id;
-          await consumeSupply('diaper');
+          await consumeSupply('diaper', { poop });
         }
         if (mediaItems.length > 0) {
           submitBtn.textContent = 'Subiendo archivos...';
@@ -3685,7 +3959,6 @@
             state.user.id
           );
           targetId = created.id;
-          await consumeSupply('diaper');
         }
         if (mediaItems.length > 0) {
           submitBtn.textContent = 'Subiendo archivos...';
@@ -3727,7 +4000,6 @@
             state.user.id
           );
           targetId = created.id;
-          await consumeSupply('diaper');
         }
         if (mediaItems.length > 0) {
           submitBtn.textContent = 'Subiendo archivos...';
@@ -3990,6 +4262,16 @@
       statusBadge = `<span class="status-tag pending">En ${formatDurationEs(diffMin)}</span>`;
     }
 
+    const f = showSchedName && sched.category === 'feeding' ? state.data?.settings?.supplies?.formula : null;
+    const doseMl = f ? parseFormulaMl(sched.dosage, f.defaultFeedMl || 0) : 0;
+    const formulaDoseLine = f
+      ? `<div class="dose-formula-link" style="margin-top:4px; font-size:0.75rem; color:var(--accent-primary); font-weight:700;">📘 ${escapeHtml(
+          f.brand || 'Fórmula'
+        )}${doseMl ? ` · ${escapeHtml(formatScoopsForMl(doseMl, f.scoopWaterMl))}` : ''}${
+          f.instructions ? ` — <span style="font-weight:500; color:var(--text-secondary);">${escapeHtml(f.instructions)}</span>` : ''
+        }</div>`
+      : '';
+
     return `
       <div class="dose-card ${cardClass}">
         <div class="dose-top">
@@ -4002,6 +4284,7 @@
                   : ''
               }Dosis #${dose.index}
             </div>
+            ${formulaDoseLine}
           </div>
           ${statusBadge}
         </div>
@@ -4103,6 +4386,15 @@
               </div>
             </div>
 
+            ${
+              sched.category === 'feeding'
+                ? buildFormulaGuideHtml(
+                    parseFormulaMl(sched.dosage, state.data?.settings?.supplies?.formula?.defaultFeedMl || 0),
+                    false
+                  )
+                : ''
+            }
+
             <div class="doses-list">
               ${(visibleDoses.length > 0 ? visibleDoses : sched.doses.slice(0, 8))
                 .map((d) => renderDoseCardHtml(sched, d, nowMs, false))
@@ -4126,7 +4418,8 @@
     try {
       await updateDose(doseId, { status, actualISO, caregiver });
       if (status === 'taken' && dose.status !== 'taken' && sched.category === 'feeding') {
-        await consumeSupply('formula', parseFormulaMl(sched.dosage, 45));
+        const defMl = state.data?.settings?.supplies?.formula?.defaultFeedMl || 45;
+        await consumeSupply('formula', { ml: parseFormulaMl(sched.dosage, defMl) });
       }
       await refreshFromCloud(true);
       if (status === 'taken') showToast(`${sched.name} (#${dose.index}) marcada como tomada`);
@@ -4864,6 +5157,19 @@
           .querySelectorAll('.chip')
           .forEach((c) => c.classList.toggle('selected', c === feedChip));
         $('breast-side-wrap')?.classList.toggle('hidden', state.modalContext.subType !== 'pecho');
+        $('formula-guide-wrap')?.classList.toggle('hidden', state.modalContext.subType !== 'formula');
+        return;
+      }
+
+      const formulaPreset = e.target.closest('[data-formula-preset-ml]');
+      if (formulaPreset) {
+        const ml = Number(formulaPreset.dataset.formulaPresetMl);
+        const inp = $('modal-amount');
+        if (inp && ml > 0) inp.value = `${ml} ml`;
+        formulaPreset
+          .closest('.formula-ratio-chips')
+          ?.querySelectorAll('.chip')
+          .forEach((c) => c.classList.toggle('selected', c === formulaPreset));
         return;
       }
 
@@ -5113,8 +5419,32 @@
       if (e.target.id === 'login-alerts-backdrop') closeLoginAlertsModal();
     });
 
-    // Botón configurar stock de insumos
+    // Botón configurar stock de insumos y formulario rápido de recordatorios de compra
     $('btn-edit-supplies')?.addEventListener('click', () => openLogModal('edit-supplies'));
+    $('supplies-shopping-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const inp = $('supplies-shopping-input');
+      const content = inp?.value?.trim() || '';
+      if (!content) return;
+      const btn = $('supplies-shopping-form').querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      try {
+        await createSharedNote({
+          content,
+          category: 'compras',
+          pinned: true,
+          authorName: state.user.name,
+          userId: state.user.id,
+        });
+        inp.value = '';
+        await refreshFromCloud(true);
+        showToast('Recordatorio de compra agregado');
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
 
     // Comentarios familiares en visor de galería
     $('photo-comment-form')?.addEventListener('submit', async (e) => {
@@ -5200,19 +5530,28 @@
         const sup = state.data?.settings?.supplies;
         if (sup) {
           const toBuy = [];
-          if (sup.diapers.count <= sup.diapers.lowThreshold) toBuy.push(`pañales talla ${sup.diapers.size || 'RN'}`);
-          if (sup.formula.remainingMl <= sup.formula.lowThresholdMl) toBuy.push(`fórmula ${sup.formula.name || ''}`.trim());
+          if (Number(sup.diapers.openCount || 0) <= Number(sup.diapers.lowThreshold || 15)) {
+            toBuy.push(`pañales ${[sup.diapers.brand, `talla ${sup.diapers.size || 'RN'}`].filter(Boolean).join(' ')}`);
+          }
+          if (sup.wipes && Number(sup.wipes.openCount || 0) <= Number(sup.wipes.lowThreshold || 20)) {
+            toBuy.push(`toallas húmedas${sup.wipes.brand ? ` ${sup.wipes.brand}` : ''}`);
+          }
+          if (Number(sup.formula.openRemainingMl || 0) <= Number(sup.formula.lowThresholdMl || 450)) {
+            toBuy.push(
+              `fórmula ${[sup.formula.brand || '', sup.formula.presentation || ''].filter(Boolean).join(' ')}`.trim()
+            );
+          }
           if (toBuy.length > 0) {
             try {
               await createSharedNote({
-                content: `Comprar ${toBuy.join(' y ')}`,
+                content: `Comprar ${toBuy.join(', ')}`,
                 category: 'compras',
                 pinned: true,
                 authorName: state.user.name,
                 userId: state.user.id,
               });
               await refreshFromCloud(true);
-              showToast('Agregado a Notas compartidas (Compras)');
+              showToast('Agregado a Recordatorios de compra');
             } catch (err) {
               showToast(err.message);
             }
@@ -5225,27 +5564,81 @@
       if (supplyActBtn && state.data?.settings?.supplies) {
         const act = supplyActBtn.dataset.supplyAct;
         const sup = JSON.parse(JSON.stringify(state.data.settings.supplies));
-        let toastMsg = 'Stock actualizado';
-        if (act === 'diapers-pack') {
-          const pack = Number(sup.diapers.packSize || 40);
-          sup.diapers.count = Number(sup.diapers.count || 0) + pack;
-          toastMsg = `+${pack} pañales agregados`;
-        } else if (act === 'diapers-plus') {
-          sup.diapers.count = Number(sup.diapers.count || 0) + 1;
-        } else if (act === 'diapers-minus') {
-          sup.diapers.count = Math.max(0, Number(sup.diapers.count || 0) - 1);
-        } else if (act === 'formula-open') {
-          const canMl = Number(sup.formula.canMl || 2800);
-          sup.formula.remainingMl = Number(sup.formula.remainingMl || 0) + canMl;
-          if (Number(sup.formula.cansReserve || 0) > 0) {
-            sup.formula.cansReserve = Number(sup.formula.cansReserve) - 1;
+        if (!sup.wipes) {
+          sup.wipes = { brand: '', openCount: 60, closedPacks: 2, packSize: 60, lowThreshold: 20 };
+        }
+
+        // Botones de recordatorio de compra directa desde cada insumo
+        if (act === 'diapers-remind' || act === 'wipes-remind' || act === 'formula-remind') {
+          let itemText = '';
+          if (act === 'diapers-remind') {
+            itemText = `Comprar pañales ${[sup.diapers.brand, `talla ${sup.diapers.size || 'RN'}`]
+              .filter(Boolean)
+              .join(' ')}`;
+          } else if (act === 'wipes-remind') {
+            itemText = `Comprar toallas húmedas${sup.wipes.brand ? ` ${sup.wipes.brand}` : ''}`;
+          } else {
+            itemText = `Comprar fórmula ${[sup.formula.brand || 'SIMILAC 1', sup.formula.presentation || '']
+              .filter(Boolean)
+              .join(' ')}`;
           }
-          toastMsg = `Nuevo tarro abierto (+${canMl} ml)`;
-        } else if (act === 'formula-reserve') {
-          sup.formula.cansReserve = Number(sup.formula.cansReserve || 0) + 1;
-          toastMsg = '+1 tarro agregado a reserva';
+          try {
+            await createSharedNote({
+              content: itemText.trim(),
+              category: 'compras',
+              pinned: true,
+              authorName: state.user.name,
+              userId: state.user.id,
+            });
+            await refreshFromCloud(true);
+            showToast(`Recordatorio creado: ${itemText.trim()}`);
+          } catch (err) {
+            showToast(err.message);
+          }
+          return;
+        }
+
+        let toastMsg = 'Stock actualizado';
+        if (act === 'diapers-open') {
+          const pack = Math.max(1, Number(sup.diapers.packSize || 40));
+          sup.diapers.openCount = Number(sup.diapers.openCount || 0) + pack;
+          if (Number(sup.diapers.closedPacks || 0) > 0) {
+            sup.diapers.closedPacks = Number(sup.diapers.closedPacks) - 1;
+          }
+          toastMsg = `Paquete de pañales abierto (+${pack} u.)`;
+        } else if (act === 'diapers-add-closed') {
+          sup.diapers.closedPacks = Number(sup.diapers.closedPacks || 0) + 1;
+          toastMsg = '+1 paquete cerrado de pañales';
+        } else if (act === 'diapers-minus') {
+          sup.diapers.openCount = Math.max(0, Number(sup.diapers.openCount || 0) - 1);
+          toastMsg = '-1 pañal del paquete abierto';
+        } else if (act === 'wipes-open') {
+          const pack = Math.max(1, Number(sup.wipes.packSize || 60));
+          sup.wipes.openCount = Number(sup.wipes.openCount || 0) + pack;
+          if (Number(sup.wipes.closedPacks || 0) > 0) {
+            sup.wipes.closedPacks = Number(sup.wipes.closedPacks) - 1;
+          }
+          toastMsg = `Paquete de toallas abierto (+${pack} u.)`;
+        } else if (act === 'wipes-add-closed') {
+          sup.wipes.closedPacks = Number(sup.wipes.closedPacks || 0) + 1;
+          toastMsg = '+1 paquete cerrado de toallas húmedas';
+        } else if (act === 'wipes-minus') {
+          sup.wipes.openCount = Math.max(0, Number(sup.wipes.openCount || 0) - 2);
+          toastMsg = '-2 toallitas del paquete abierto';
+        } else if (act === 'formula-open') {
+          const canMl = Math.max(100, Number(sup.formula.canMl || 2800));
+          sup.formula.openRemainingMl = Number(sup.formula.openRemainingMl || 0) + canMl;
+          if (Number(sup.formula.closedCans || 0) > 0) {
+            sup.formula.closedCans = Number(sup.formula.closedCans) - 1;
+          }
+          toastMsg = `Tarro de fórmula abierto (+${canMl} ml)`;
+        } else if (act === 'formula-add-closed') {
+          sup.formula.closedCans = Number(sup.formula.closedCans || 0) + 1;
+          toastMsg = '+1 tarro cerrado de fórmula';
         } else if (act === 'formula-minus') {
-          sup.formula.remainingMl = Math.max(0, Number(sup.formula.remainingMl || 0) - 45);
+          const defFeed = Math.max(10, Number(sup.formula.defaultFeedMl || 45));
+          sup.formula.openRemainingMl = Math.max(0, Number(sup.formula.openRemainingMl || 0) - defFeed);
+          toastMsg = `-${defFeed} ml del tarro abierto`;
         }
         state.data.settings.supplies = sup;
         renderSuppliesView();

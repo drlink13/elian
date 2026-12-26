@@ -3429,6 +3429,100 @@ button {
   margin-top: 10px;
 }
 
+.supply-split-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.supply-stat-pill {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 13px;
+  padding: 8px 10px;
+}
+
+.supply-stat-pill span {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.supply-stat-pill strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin-top: 1px;
+}
+
+.supply-stat-pill small {
+  display: block;
+  font-size: 0.71rem;
+  color: var(--text-secondary);
+}
+
+.formula-guide-box {
+  background: linear-gradient(135deg, #e3f2fa 0%, #fffaf1 100%);
+  border: 1px solid rgba(58, 124, 165, 0.28);
+  border-left: 4px solid var(--accent);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin: 10px 0 12px;
+}
+
+[data-theme="night"] .formula-guide-box {
+  background: linear-gradient(135deg, #1d4363 0%, #153047 100%);
+  border-color: rgba(183, 223, 242, 0.25);
+}
+
+.formula-guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  flex-wrap: wrap;
+}
+
+.formula-guide-head strong {
+  font-size: 0.83rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.formula-guide-text {
+  font-size: 0.79rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  white-space: pre-line;
+  margin: 0;
+}
+
+.formula-ratio-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.shopping-inline-form {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  margin-bottom: 12px;
+  align-items: center;
+}
+
+.supply-card-full {
+  grid-column: 1 / -1;
+}
+
 /* ==========================================================================
    #7 Mapa Visual Interactivo de Dientecitos (Odontograma 20 dientes)
    ========================================================================== */

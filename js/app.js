@@ -50,9 +50,11 @@
     toggleUserActiveByAdmin,
     deleteUserByAdmin,
     getDriveStatus,
-    uploadPhotoToDrive,
+    isVideoFile,
+    uploadMediaItem,
+    getMediaSignedUrl,
     getFullPhotoFromDrive,
-    deletePhotoFromDrive,
+    deleteMediaItem,
     detectLegacyLocalData,
     dismissLegacyLocalData,
     migrateLegacyLocalDataToCloud,
@@ -72,11 +74,14 @@
     caregivers: [],
     driveStatus: { configured: false, folderUrl: '' },
     activeTab: 'dashboard',
+    planView: 'schedules',
     dashPeriod: 'daily',
     dashAnchorDate: new Date(),
     historyView: 'logs',
     historyDate: getDateKey(new Date()),
     historyFilter: 'all',
+    galleryTypeFilter: 'all',
+    galleryCatFilter: 'all',
     modalContext: null,
     viewerPhotoId: null,
     swRegistration: null,
@@ -104,9 +109,37 @@
     recuerdo: 'Recuerdo',
     feeding: 'Alimentación',
     diaper: 'Pañal',
+    sleep: 'Sueño',
     gas: 'Chanchos / Peos',
     routine: 'Baño / Aseo',
   };
+
+  function formatTimeAgoEs(isoOrDate) {
+    if (!isoOrDate) return '';
+    const diffMin = Math.max(0, Math.round((Date.now() - new Date(isoOrDate).getTime()) / 60000));
+    if (diffMin < 2) return 'Recién';
+    if (diffMin < 60) return `Hace ${diffMin} min`;
+    const h = Math.floor(diffMin / 60);
+    const m = diffMin % 60;
+    if (h >= 24) {
+      const d = Math.floor(h / 24);
+      return d === 1 ? 'Hace 1 día' : `Hace ${d} días`;
+    }
+    return m === 0 ? `Hace ${h} h` : `Hace ${h} h ${m} m`;
+  }
+
+  function formatVideoDuration(seconds) {
+    const s = Math.max(0, Math.round(Number(seconds) || 0));
+    const mins = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${mins}:${String(rem).padStart(2, '0')}`;
+  }
+
+  function formatFileSizeShort(bytes) {
+    const b = Number(bytes) || 0;
+    if (b < 1024 * 1024) return `${Math.max(1, Math.round(b / 1024))} KB`;
+    return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  }
 
   const FEED_LABELS = {
     formula: '🍼 Fórmula',
@@ -188,7 +221,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=20261225-11');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-12');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -518,7 +551,8 @@
 
     const isAdmin = user.role === 'admin';
     $('admin-users-card').classList.toggle('hidden', !isAdmin);
-    $('nav-tab-settings').textContent = isAdmin ? 'Gestión' : 'Ajustes';
+    const settingsLbl = $('nav-tab-settings-label');
+    if (settingsLbl) settingsLbl.textContent = isAdmin ? 'Gestión' : 'Ajustes';
 
     $('auth-screen').classList.add('hidden');
     $('app-screen').classList.remove('hidden');
@@ -558,8 +592,11 @@
     if (state.clockTimer) clearInterval(state.clockTimer);
     state.clockTimer = setInterval(() => {
       renderLiveAlerts();
-      renderDashboardDoses();
-      if (state.activeTab === 'schedules') renderSchedulesList();
+      if (state.activeTab === 'dashboard') {
+        renderDashboard();
+      } else if (state.activeTab === 'schedules') {
+        renderSchedulesList();
+      }
     }, 30000);
 
     if (showLoginAlerts) {
@@ -590,6 +627,43 @@
   // ==========================================================================
   // Navegación y Renderizado General
   // ==========================================================================
+  function switchPlanView(view) {
+    state.planView = view === 'reminders' ? 'reminders' : 'schedules';
+    $('seg-plan-schedules')?.classList.toggle('active', state.planView === 'schedules');
+    $('seg-plan-reminders')?.classList.toggle('active', state.planView === 'reminders');
+    $('plan-schedules-view')?.classList.toggle('hidden', state.planView !== 'schedules');
+    $('plan-reminders-view')?.classList.toggle('hidden', state.planView !== 'reminders');
+    if (state.planView === 'schedules') {
+      renderSchedulePreview();
+      renderSchedulesList();
+    } else {
+      renderAllOffsetPickers();
+      renderFixedReminders();
+    }
+  }
+
+  function setScheduleFormOpen(open) {
+    const card = $('schedule-form-card');
+    const toggleBtn = $('btn-toggle-schedule-form');
+    if (!card) return;
+    card.classList.toggle('hidden', !open);
+    if (toggleBtn) toggleBtn.textContent = open ? 'Ocultar formulario' : '+ Nueva indicación';
+    if (open) {
+      renderSchedulePreview();
+    }
+  }
+
+  function setNoteFormOpen(open) {
+    const wrap = $('shared-note-form-wrap');
+    const toggleBtn = $('btn-toggle-note-form');
+    if (!wrap) return;
+    wrap.classList.toggle('hidden', !open);
+    if (toggleBtn) toggleBtn.textContent = open ? 'Cerrar' : '+ Nueva nota';
+    if (open) {
+      $('shared-note-input')?.focus();
+    }
+  }
+
   function switchTab(tabName) {
     state.activeTab = tabName;
     document.querySelectorAll('.nav-tab').forEach((btn) => {
@@ -599,18 +673,15 @@
       panel.classList.toggle('hidden', panel.id !== `tab-${tabName}`);
     });
 
-    if (tabName === 'analytics') {
-      requestAnimationFrame(() => renderAnalyticsDashboard());
-    } else if (tabName === 'schedules') {
-      renderSchedulePreview();
-      renderSchedulesList();
+    if (tabName === 'schedules') {
+      switchPlanView(state.planView);
+    } else if (tabName === 'gallery') {
+      renderPhotosGallery();
     } else if (tabName === 'history') {
       $('history-date').value = state.historyDate;
-      renderHistory();
-      renderPhotosGallery();
+      switchHistoryView(state.historyView);
     } else if (tabName === 'settings') {
       syncSettingsForms();
-      renderFixedReminders();
       renderNotificationStatus();
       if (state.user?.role === 'admin') {
         renderAdminUsers();
@@ -626,7 +697,9 @@
     renderHeader();
     renderLiveAlerts();
     renderDashboard();
-    if (state.activeTab === 'analytics') renderAnalyticsDashboard();
+    if (state.activeTab === 'history' && state.historyView === 'analytics') {
+      requestAnimationFrame(() => renderAnalyticsDashboard());
+    }
     renderSchedulesList();
     renderHistory();
     renderPhotosGallery();
@@ -696,10 +769,14 @@
     }
 
     const listEl = $('live-alerts-list');
+    const panelEl = $('live-alerts-panel');
     if (alerts.length === 0) {
-      listEl.innerHTML = `<div class="alert-empty">Sin eventos pendientes por el resto del día.</div>`;
+      panelEl?.classList.add('is-clear');
+      listEl.innerHTML = `<div class="alert-empty">Todo al día por ahora. Sin avisos pendientes hoy.</div>`;
       return;
     }
+
+    panelEl?.classList.remove('is-clear');
 
     listEl.innerHTML = alerts
       .map(
@@ -822,45 +899,66 @@
   }
 
   // ==========================================================================
-  // Tab 1: Inicio
+  // Tab 1: Hoy (Centro de control diario del bebé)
   // ==========================================================================
   function renderDashboard() {
     if (!state.data) return;
     const todayKey = getDateKey(new Date());
-    const todayLogs = state.data.logs
-      .filter((l) => getDateKey(l.timestamp) === todayKey)
+    const allLogsSorted = state.data.logs
+      .slice()
       .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    const todayLogs = allLogsSorted.filter((l) => getDateKey(l.timestamp) === todayKey);
 
-    const feedings = todayLogs.filter((l) => l.type === 'feeding');
-    $('kpi-feedings').textContent = feedings.length;
+    // 1. Última toma (busca la última toma real incluso si fue anoche)
+    const todayFeedings = todayLogs.filter((l) => l.type === 'feeding');
+    const lastFeeding = allLogsSorted.find((l) => l.type === 'feeding');
+    $('kpi-feedings').textContent = lastFeeding ? formatTimeAgoEs(lastFeeding.timestamp) : 'Sin tomas';
     $('kpi-feedings-sub').textContent =
-      feedings.length > 0 ? `Última ${formatTime(feedings[0].timestamp)}` : 'Sin tomas';
+      todayFeedings.length > 0
+        ? `${todayFeedings.length} hoy · última ${formatTime(todayFeedings[0].timestamp)}`
+        : lastFeeding
+        ? `0 hoy · última ${formatShortDate(lastFeeding.timestamp)} ${formatTime(lastFeeding.timestamp)}`
+        : 'Toca para registrar';
 
-    const diapers = todayLogs.filter((l) => l.type === 'diaper');
-    const peeCount = diapers.filter((d) => d.pee).length;
-    const poopCount = diapers.filter((d) => d.poop).length;
-    $('kpi-diapers').textContent = diapers.length;
-    $('kpi-diapers-sub').textContent = `${peeCount} pipí · ${poopCount} caca`;
+    // 2. Último pañal
+    const todayDiapers = todayLogs.filter((l) => l.type === 'diaper');
+    const lastDiaper = allLogsSorted.find((l) => l.type === 'diaper');
+    const peeCount = todayDiapers.filter((d) => d.pee).length;
+    const poopCount = todayDiapers.filter((d) => d.poop).length;
+    $('kpi-diapers').textContent = lastDiaper ? formatTimeAgoEs(lastDiaper.timestamp) : 'Sin cambios';
+    $('kpi-diapers-sub').textContent = `${peeCount} pipí · ${poopCount} caca hoy`;
 
+    // 3. Sueño total hoy
+    const todayStats = buildAnalytics(state.data, 'daily', new Date());
+    const sleepMinToday = todayStats.totals.sleepMin || 0;
+    const sleepBlocksToday = todayStats.totals.sleepBlocks || 0;
+    if ($('kpi-sleep')) {
+      $('kpi-sleep').textContent = sleepMinToday > 0 ? formatSleepDuration(sleepMinToday) : '0 min';
+    }
+    if ($('kpi-sleep-sub')) {
+      $('kpi-sleep-sub').textContent =
+        sleepBlocksToday > 0
+          ? `${sleepBlocksToday} ${sleepBlocksToday === 1 ? 'bloque' : 'bloques'} hoy`
+          : 'Toca para registrar';
+    }
+
+    // 4. Dosis y rutina diaria
     const routine = ensureDayRoutine(state.data, todayKey);
     const doneRoutine = (routine.bath.done ? 1 : 0) + (routine.hygiene.done ? 1 : 0);
-    $('kpi-routine').textContent = `${doneRoutine} / 2`;
-    $('kpi-routine-sub').textContent =
-      doneRoutine === 2
-        ? 'Completada'
-        : doneRoutine === 1
-        ? routine.bath.done
-          ? 'Falta aseo'
-          : 'Falta baño'
-        : 'Pendiente';
+    const routinePill = $('kpi-routine-pill');
+    if (routinePill) {
+      routinePill.textContent = `${doneRoutine} / 2`;
+      routinePill.className = `status-tag num ${doneRoutine === 2 ? 'done' : 'pending'}`;
+    }
 
     const todayDoses = getDosesForDate(todayKey);
     const takenToday = todayDoses.filter((x) => x.dose.status === 'taken').length;
+    const pendingToday = todayDoses.filter((x) => x.dose.status === 'pending').length;
     $('kpi-meds').textContent = `${takenToday} / ${todayDoses.length}`;
     $('kpi-meds-sub').textContent =
       todayDoses.length === 0
-        ? 'Sin dosis'
-        : `${todayDoses.filter((x) => x.dose.status === 'pending').length} pendientes`;
+        ? `Rutina ${doneRoutine} / 2`
+        : `${pendingToday} pend. · Rutina ${doneRoutine}/2`;
 
     renderPendingPostFeedCard();
     renderRoutineCards(todayKey);
@@ -1231,8 +1329,13 @@
             ${attachedPhotos
               .map(
                 (p) => `
-              <button type="button" class="log-photo-thumb" data-open-photo="${p.id}" title="Ver foto en alta calidad">
-                <img src="${escapeHtml(p.thumbDataUrl)}" alt="${escapeHtml(p.caption || 'Foto de Elian')}" loading="lazy" />
+              <button type="button" class="log-photo-thumb ${p.mediaType === 'video' ? 'is-video' : ''}" data-open-photo="${p.id}" title="${p.mediaType === 'video' ? 'Reproducir video' : 'Ver foto en alta calidad'}">
+                ${
+                  p.thumbDataUrl
+                    ? `<img src="${escapeHtml(p.thumbDataUrl)}" alt="${escapeHtml(p.caption || 'Recuerdo de Elian')}" loading="lazy" />`
+                    : `<div class="video-fallback-thumb" aria-hidden="true">▶</div>`
+                }
+                ${p.mediaType === 'video' ? '<span class="thumb-video-badge" aria-hidden="true">▶</span>' : ''}
               </button>`
               )
               .join('')}
@@ -1313,42 +1416,173 @@
     `;
   }
 
-  function photoPickerHtml(required = false) {
-    const driveReady = Boolean(state.driveStatus?.configured);
-    const disClass = driveReady ? '' : ' disabled';
+  function mediaPickerHtml(required = false) {
     return `
       <div class="photo-upload-box">
-        <div style="font-size:0.82rem; font-weight:700; color:var(--text-secondary); margin-bottom:8px;">
-          ${required ? 'Foto de Elian (se guarda en Google Drive)' : 'Foto opcional (se guarda en Google Drive)'}
+        <div class="photo-upload-title">
+          ${
+            required
+              ? 'Fotos y videos de Elian (puedes elegir varios a la vez)'
+              : 'Adjuntar fotos o videos (opcional, permite varios)'
+          }
         </div>
-        ${
-          !driveReady
-            ? `<div style="font-size:0.78rem; color:var(--warning); margin-bottom:8px;">Google Drive aún no está conectado. El administrador debe configurarlo en Gestión.</div>`
-            : ''
-        }
-        <div class="photo-picker-actions">
-          <label class="photo-picker-btn camera${disClass}">
+        <div class="photo-picker-actions photo-picker-actions-3">
+          <label class="photo-picker-btn gallery wide">
+            Elegir fotos / videos (varios)
+            <input id="modal-media-multi" class="hidden" type="file" accept="image/*,video/*" multiple />
+          </label>
+          <label class="photo-picker-btn camera">
             Tomar foto
-            <input id="modal-photo-camera" class="hidden" type="file" accept="image/*" capture="environment" ${
-              !driveReady ? 'disabled' : ''
-            } />
+            <input id="modal-photo-camera" class="hidden" type="file" accept="image/*" capture="environment" />
           </label>
-          <label class="photo-picker-btn gallery${disClass}">
-            Elegir de galería
-            <input id="modal-photo-file" class="hidden" type="file" accept="image/*" ${
-              !driveReady ? 'disabled' : ''
-            } />
+          <label class="photo-picker-btn video">
+            Grabar video
+            <input id="modal-video-camera" class="hidden" type="file" accept="video/*" capture="environment" />
           </label>
         </div>
-        <div id="modal-photo-preview" class="photo-upload-preview hidden">
-          <img id="modal-photo-preview-img" src="" alt="Vista previa" />
-          <div style="flex:1; min-width:0;">
-            <div id="modal-photo-name" style="font-size:0.8rem; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
-            <button id="btn-clear-modal-photo" type="button" class="btn btn-ghost btn-xs" style="margin-top:4px;">Quitar foto</button>
-          </div>
-        </div>
+        <div class="photo-upload-hint">Fotos ilimitadas por lote (hasta 20 por subida) · Videos hasta 50 MB cada uno.</div>
+        <div id="modal-media-queue" class="media-queue-grid hidden"></div>
       </div>
     `;
+  }
+
+  function clearModalMediaQueue() {
+    const items = state.modalContext?.selectedMediaItems || [];
+    for (const item of items) {
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    }
+    if (state.modalContext) {
+      state.modalContext.selectedMediaItems = [];
+    }
+  }
+
+  function renderModalMediaQueue() {
+    const queueEl = $('modal-media-queue');
+    const items = state.modalContext?.selectedMediaItems || [];
+    if (!queueEl) return;
+
+    const submitBtn = $('submit-log-modal');
+    if (state.modalContext && (state.modalContext.kind === 'media' || state.modalContext.kind === 'photo') && submitBtn) {
+      submitBtn.textContent =
+        items.length > 1
+          ? `Subir (${items.length} archivos)`
+          : items.length === 1
+          ? 'Subir archivo'
+          : 'Subir';
+    }
+
+    if (items.length === 0) {
+      queueEl.classList.add('hidden');
+      queueEl.innerHTML = '';
+      return;
+    }
+
+    queueEl.classList.remove('hidden');
+    queueEl.innerHTML = items
+      .map((item, idx) => {
+        const badgeText = item.isVideo
+          ? `Video · ${formatFileSizeShort(item.file.size)}`
+          : 'Foto';
+        return `
+          <div class="media-queue-item">
+            <div class="media-queue-thumb">
+              ${
+                item.isVideo
+                  ? `<video src="${escapeHtml(item.previewUrl)}" muted playsinline preload="metadata"></video>
+                     <span class="media-queue-play" aria-hidden="true">▶</span>`
+                  : `<img src="${escapeHtml(item.previewUrl)}" alt="${escapeHtml(item.file.name || 'Vista previa')}" />`
+              }
+              <button type="button" class="media-queue-remove" data-remove-media-idx="${idx}" aria-label="Quitar archivo">×</button>
+            </div>
+            <div class="media-queue-label">${escapeHtml(badgeText)}</div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function addFilesToModalQueue(fileList) {
+    if (!state.modalContext || !fileList || fileList.length === 0) return;
+    const current = state.modalContext.selectedMediaItems || [];
+    const MAX_FILES = 20;
+    let skippedLimit = 0;
+    let skippedSize = 0;
+
+    for (const file of Array.from(fileList)) {
+      if (current.length >= MAX_FILES) {
+        skippedLimit++;
+        continue;
+      }
+      const isVid = isVideoFile(file);
+      if (isVid && file.size > 50 * 1024 * 1024) {
+        skippedSize++;
+        continue;
+      }
+      current.push({
+        file,
+        isVideo: isVid,
+        previewUrl: URL.createObjectURL(file),
+      });
+    }
+
+    state.modalContext.selectedMediaItems = current;
+    renderModalMediaQueue();
+
+    if (skippedSize > 0) {
+      showToast(`${skippedSize} video(s) superan el límite de 50 MB y no se agregaron`);
+    } else if (skippedLimit > 0) {
+      showToast(`Máximo ${MAX_FILES} archivos por subida`);
+    }
+  }
+
+  function setModalUploadProgress(visible, text = '', pct = 0) {
+    const box = $('modal-upload-progress');
+    if (!box) return;
+    box.classList.toggle('hidden', !visible);
+    if (visible) {
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      $('modal-upload-progress-text').textContent = text;
+      $('modal-upload-progress-pct').textContent = `${clamped}%`;
+      $('modal-upload-progress-fill').style.width = `${clamped}%`;
+    }
+  }
+
+  async function uploadSelectedMediaBatch(items, { category, caption, logId, takenAt }) {
+    const total = items.length;
+    if (total === 0) return { uploaded: 0, failed: 0, errors: [] };
+
+    let uploaded = 0;
+    const errors = [];
+
+    for (let i = 0; i < total; i++) {
+      const item = items[i];
+      const kindWord = item.isVideo ? 'video' : 'foto';
+      const pct = Math.round(((i + 0.15) / total) * 100);
+      setModalUploadProgress(
+        true,
+        `Subiendo ${kindWord} ${i + 1} de ${total}...`,
+        pct
+      );
+      try {
+        await uploadMediaItem({
+          file: item.file,
+          category,
+          caption: caption || (item.isVideo ? 'Video de Elian' : 'Recuerdo de Elian'),
+          logId,
+          takenAt,
+          caregiverName: state.user.name,
+          userId: state.user.id,
+          driveConfigured: Boolean(state.driveStatus?.configured),
+        });
+        uploaded++;
+        setModalUploadProgress(true, `Subido ${i + 1} de ${total}`, Math.round(((i + 1) / total) * 100));
+      } catch (err) {
+        errors.push(`${item.file.name || kindWord}: ${err.message}`);
+      }
+    }
+
+    setModalUploadProgress(false);
+    return { uploaded, failed: errors.length, errors };
   }
 
   function triClass(current, val) {
@@ -1377,6 +1611,9 @@
         : 'burp'
       : 'burp';
 
+    clearModalMediaQueue();
+    setModalUploadProgress(false);
+
     state.modalContext = {
       kind,
       ...options,
@@ -1388,8 +1625,12 @@
       poopDetail: editLog?.poopDetail || 'Normal',
       gasMode: initialGasMode,
       sleepQuality: editLog?.sleepQuality || 'tranquilo',
-      selectedPhotoFile: null,
+      mediaCategory: options.mediaCategory || 'recuerdo',
+      selectedMediaItems: [],
     };
+
+    const submitBtn = $('submit-log-modal');
+    if (submitBtn) submitBtn.textContent = kind === 'media' || kind === 'photo' ? 'Subir' : 'Guardar';
 
     const titleEl = $('log-modal-title');
     const bodyEl = $('log-modal-body');
@@ -1442,7 +1683,7 @@
           <label for="modal-note">Nota opcional</label>
           <input id="modal-note" class="input" type="text" value="${escapeHtml(editLog?.note || '')}" placeholder="Ej. Tomó tranquilo" />
         </div>
-        ${photoPickerHtml(false)}
+        ${mediaPickerHtml(false)}
       `;
     } else if (kind === 'diaper') {
       const dm = state.modalContext.diaperMode;
@@ -1478,7 +1719,7 @@
           <label for="modal-note">Nota opcional</label>
           <input id="modal-note" class="input" type="text" value="${escapeHtml(editLog?.note || '')}" placeholder="Ej. Cambio con crema" />
         </div>
-        ${photoPickerHtml(false)}
+        ${mediaPickerHtml(false)}
       `;
     } else if (kind === 'sleep') {
       const endDate = editLog?.sleepEndAt ? new Date(editLog.sleepEndAt) : new Date();
@@ -1543,7 +1784,7 @@
           <label for="modal-note">Nota opcional</label>
           <input id="modal-note" class="input" type="text" value="${escapeHtml(editLog?.note || '')}" placeholder="Ej. Siesta de la tarde, durmió corrido" />
         </div>
-        ${photoPickerHtml(false)}
+        ${mediaPickerHtml(false)}
       `;
     } else if (kind === 'gas') {
       const gm = state.modalContext.gasMode;
@@ -1564,7 +1805,7 @@
           <label for="modal-note">Nota opcional</label>
           <input id="modal-note" class="input" type="text" value="${escapeHtml(editLog?.note || '')}" placeholder="Ej. Después de comer" />
         </div>
-        ${photoPickerHtml(false)}
+        ${mediaPickerHtml(false)}
       `;
     } else if (kind === 'routine') {
       const rType = editLog?.routineType || options.routineType;
@@ -1585,13 +1826,32 @@
         isBath ? 'Ej. Agua tibia, relajado' : 'Ej. Carita, cremita y ropa limpia'
       }" />
         </div>
-        ${photoPickerHtml(false)}
+        ${mediaPickerHtml(false)}
       `;
-    } else if (kind === 'photo') {
-      titleEl.textContent = '📸 Subir foto de Elian';
+    } else if (kind === 'media' || kind === 'photo') {
+      titleEl.textContent = '📸 Subir fotos o videos';
       bodyEl.innerHTML = `
-        ${photoPickerHtml(true)}
-        ${timeFieldHtml(nowParts.date, nowParts.time, 'Fecha y hora de la foto')}
+        ${mediaPickerHtml(true)}
+        <div class="field">
+          <label>Etapa o categoría</label>
+          <div class="chip-group" id="modal-media-cat-chips">
+            ${[
+              ['recuerdo', 'Recuerdo'],
+              ['feeding', 'Alimentación'],
+              ['routine', 'Baño / Aseo'],
+              ['sleep', 'Sueño'],
+              ['diaper', 'Pañal'],
+            ]
+              .map(
+                ([k, lbl]) =>
+                  `<button type="button" class="chip ${
+                    state.modalContext.mediaCategory === k ? 'selected' : ''
+                  }" data-media-cat="${k}">${lbl}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+        ${timeFieldHtml(nowParts.date, nowParts.time, 'Fecha y hora')}
         <div class="field">
           <label for="modal-note">Descripción o recuerdo (opcional)</label>
           <input id="modal-note" class="input" type="text" placeholder="Ej. Sonriendo después del baño" />
@@ -1654,6 +1914,8 @@
   }
 
   function closeLogModal() {
+    clearModalMediaQueue();
+    setModalUploadProgress(false);
     $('log-modal-backdrop').classList.add('hidden');
     state.modalContext = null;
   }
@@ -1697,24 +1959,33 @@
       const timeStr = $('modal-time').value;
       const timestamp = combineDateTime(dateStr, timeStr).toISOString();
       const note = $('modal-note') ? $('modal-note').value.trim() : '';
-      const photoFile = ctx.selectedPhotoFile || null;
+      const mediaItems = (ctx.selectedMediaItems || []).slice();
 
-      if (ctx.kind === 'photo') {
-        if (!photoFile) {
-          showToast('Selecciona una foto para subir');
+      if (ctx.kind === 'media' || ctx.kind === 'photo') {
+        if (mediaItems.length === 0) {
+          showToast('Selecciona al menos una foto o un video para subir');
           return;
         }
-        submitBtn.textContent = 'Subiendo a Drive...';
-        await uploadPhotoToDrive({
-          file: photoFile,
-          category: 'recuerdo',
-          caption: note || 'Recuerdo de Elian',
+        submitBtn.textContent = `Subiendo (${mediaItems.length})...`;
+        const res = await uploadSelectedMediaBatch(mediaItems, {
+          category: ctx.mediaCategory || 'recuerdo',
+          caption: note,
           logId: null,
           takenAt: timestamp,
         });
         closeLogModal();
         await refreshFromCloud(true);
-        showToast('Foto guardada en Google Drive');
+        if (res.failed === 0) {
+          showToast(
+            res.uploaded === 1
+              ? 'Archivo guardado en la galería'
+              : `${res.uploaded} archivos guardados en la galería`
+          );
+        } else if (res.uploaded > 0) {
+          showToast(`${res.uploaded} guardados · ${res.failed} con error`);
+        } else {
+          showToast(res.errors[0] || 'No se pudieron subir los archivos');
+        }
       } else if (ctx.kind === 'feeding') {
         const amount = $('modal-amount').value.trim();
         let targetId = ctx.editLogId;
@@ -1743,10 +2014,9 @@
           );
           targetId = created.id;
         }
-        if (photoFile) {
-          submitBtn.textContent = 'Subiendo foto...';
-          await uploadPhotoToDrive({
-            file: photoFile,
+        if (mediaItems.length > 0) {
+          submitBtn.textContent = 'Subiendo archivos...';
+          await uploadSelectedMediaBatch(mediaItems, {
             category: 'feeding',
             caption: note || `${FEED_LABELS[ctx.subType] || 'Alimentación'}${amount ? ` · ${amount}` : ''}`,
             logId: targetId,
@@ -1755,7 +2025,13 @@
         }
         closeLogModal();
         await refreshFromCloud(true);
-        showToast(ctx.editLogId ? 'Alimentación actualizada' : photoFile ? 'Alimentación y foto guardadas' : 'Alimentación registrada');
+        showToast(
+          ctx.editLogId
+            ? 'Alimentación actualizada'
+            : mediaItems.length > 0
+            ? `Alimentación y ${mediaItems.length} archivo(s) guardados`
+            : 'Alimentación registrada'
+        );
       } else if (ctx.kind === 'diaper') {
         const pee = ctx.diaperMode === 'pee' || ctx.diaperMode === 'both';
         const poop = ctx.diaperMode === 'poop' || ctx.diaperMode === 'both';
@@ -1783,10 +2059,9 @@
           );
           targetId = created.id;
         }
-        if (photoFile) {
-          submitBtn.textContent = 'Subiendo foto...';
-          await uploadPhotoToDrive({
-            file: photoFile,
+        if (mediaItems.length > 0) {
+          submitBtn.textContent = 'Subiendo archivos...';
+          await uploadSelectedMediaBatch(mediaItems, {
             category: 'diaper',
             caption: note || 'Registro de pañal',
             logId: targetId,
@@ -1795,7 +2070,13 @@
         }
         closeLogModal();
         await refreshFromCloud(true);
-        showToast(ctx.editLogId ? 'Pañal actualizado' : photoFile ? 'Pañal y foto guardados' : 'Pañal registrado');
+        showToast(
+          ctx.editLogId
+            ? 'Pañal actualizado'
+            : mediaItems.length > 0
+            ? `Pañal y ${mediaItems.length} archivo(s) guardados`
+            : 'Pañal registrado'
+        );
       } else if (ctx.kind === 'sleep') {
         const endDateStr = $('modal-sleep-end-date').value;
         const endTimeStr = $('modal-sleep-end-time').value;
@@ -1830,11 +2111,10 @@
           );
           targetId = created.id;
         }
-        if (photoFile) {
-          submitBtn.textContent = 'Subiendo foto...';
-          await uploadPhotoToDrive({
-            file: photoFile,
-            category: 'recuerdo',
+        if (mediaItems.length > 0) {
+          submitBtn.textContent = 'Subiendo archivos...';
+          await uploadSelectedMediaBatch(mediaItems, {
+            category: 'sleep',
             caption: note || `Sueño · ${formatSleepDuration(diffMin)}`,
             logId: targetId,
             takenAt: startObj.toISOString(),
@@ -1842,7 +2122,11 @@
         }
         closeLogModal();
         await refreshFromCloud(true);
-        showToast(ctx.editLogId ? `Sueño actualizado (${formatSleepDuration(diffMin)})` : `Sueño registrado (${formatSleepDuration(diffMin)})`);
+        showToast(
+          ctx.editLogId
+            ? `Sueño actualizado (${formatSleepDuration(diffMin)})`
+            : `Sueño registrado (${formatSleepDuration(diffMin)})`
+        );
       } else if (ctx.kind === 'gas') {
         const burp = ctx.gasMode === 'burp' || ctx.gasMode === 'both';
         const gas = ctx.gasMode === 'gas' || ctx.gasMode === 'both';
@@ -1868,10 +2152,9 @@
           );
           targetId = created.id;
         }
-        if (photoFile) {
-          submitBtn.textContent = 'Subiendo foto...';
-          await uploadPhotoToDrive({
-            file: photoFile,
+        if (mediaItems.length > 0) {
+          submitBtn.textContent = 'Subiendo archivos...';
+          await uploadSelectedMediaBatch(mediaItems, {
             category: 'gas',
             caption: note || 'Chanchos / peos',
             logId: targetId,
@@ -1880,7 +2163,13 @@
         }
         closeLogModal();
         await refreshFromCloud(true);
-        showToast(ctx.editLogId ? 'Registro actualizado' : photoFile ? 'Registro y foto guardados' : 'Chanchos / peos registrados');
+        showToast(
+          ctx.editLogId
+            ? 'Registro actualizado'
+            : mediaItems.length > 0
+            ? `Registro y ${mediaItems.length} archivo(s) guardados`
+            : 'Chanchos / peos registrados'
+        );
       } else if (ctx.kind === 'routine') {
         let logId = ctx.editLogId;
         if (logId) {
@@ -1896,17 +2185,16 @@
         } else {
           logId = await markRoutine(ctx.routineType, timestamp, note);
         }
-        if (photoFile) {
-          submitBtn.textContent = 'Subiendo foto...';
-          await uploadPhotoToDrive({
-            file: photoFile,
+        if (mediaItems.length > 0) {
+          submitBtn.textContent = 'Subiendo archivos...';
+          await uploadSelectedMediaBatch(mediaItems, {
             category: 'routine',
             caption: note || (ctx.routineType === 'bath' ? 'Baño diario' : 'Aseo diario'),
             logId,
             takenAt: timestamp,
           });
           await refreshFromCloud(true);
-          showToast('Rutina y foto guardadas en Drive');
+          showToast(`Rutina y ${mediaItems.length} archivo(s) guardados`);
         }
         closeLogModal();
       } else if (ctx.kind === 'edit-dose-time') {
@@ -1914,10 +2202,14 @@
         await markDoseStatus(ctx.scheduleId, ctx.doseId, 'taken', timestamp);
       }
     } catch (err) {
+      setModalUploadProgress(false);
       showToast(err.message || 'No se pudo guardar');
     } finally {
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Guardar';
+      submitBtn.textContent =
+        state.modalContext && (state.modalContext.kind === 'media' || state.modalContext.kind === 'photo')
+          ? 'Subir'
+          : 'Guardar';
     }
   }
 
@@ -2316,94 +2608,260 @@
   }
 
   function switchHistoryView(view) {
-    state.historyView = view === 'photos' ? 'photos' : 'logs';
-    $('seg-btn-logs').classList.toggle('active', state.historyView === 'logs');
-    $('seg-btn-photos').classList.toggle('active', state.historyView === 'photos');
-    $('history-logs-view').classList.toggle('hidden', state.historyView !== 'logs');
-    $('history-photos-view').classList.toggle('hidden', state.historyView !== 'photos');
-    $('history-today').classList.toggle('hidden', state.historyView !== 'logs');
-    if (state.historyView === 'photos') renderPhotosGallery();
+    state.historyView = view === 'analytics' ? 'analytics' : 'logs';
+    $('seg-btn-logs')?.classList.toggle('active', state.historyView === 'logs');
+    $('seg-btn-analytics')?.classList.toggle('active', state.historyView === 'analytics');
+    $('history-logs-view')?.classList.toggle('hidden', state.historyView !== 'logs');
+    $('history-analytics-view')?.classList.toggle('hidden', state.historyView !== 'analytics');
+    $('history-today')?.classList.toggle('hidden', state.historyView !== 'logs');
+    if (state.historyView === 'analytics') {
+      requestAnimationFrame(() => renderAnalyticsDashboard());
+    } else {
+      renderHistory();
+    }
+  }
+
+  function formatGalleryGroupDate(dateKey) {
+    const todayKey = getDateKey(new Date());
+    if (dateKey === todayKey) return 'Hoy';
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    if (dateKey === getDateKey(yesterday)) return 'Ayer';
+    const d = combineDateTime(dateKey, '12:00');
+    return d.toLocaleDateString('es-CL', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined,
+    });
   }
 
   function renderPhotosGallery() {
-    const photos = state.data?.photos || [];
-    $('seg-btn-photos').textContent = `Fotos (${photos.length})`;
+    const allItems = state.data?.photos || [];
+    const photoCount = allItems.filter((p) => p.mediaType !== 'video').length;
+    const videoCount = allItems.filter((p) => p.mediaType === 'video').length;
 
-    const driveReady = Boolean(state.driveStatus?.configured);
-    $('photos-drive-notice').classList.toggle('hidden', driveReady);
-
-    const folderLink = $('link-open-drive-folder');
-    if (state.driveStatus?.folderUrl) {
-      folderLink.href = state.driveStatus.folderUrl;
-      folderLink.classList.remove('hidden');
-    } else {
-      folderLink.classList.add('hidden');
+    const summaryEl = $('gallery-summary-meta');
+    if (summaryEl) {
+      summaryEl.textContent = `${photoCount} ${photoCount === 1 ? 'foto' : 'fotos'} · ${videoCount} ${
+        videoCount === 1 ? 'video' : 'videos'
+      }`;
     }
 
+    const typeFilterEl = $('gallery-type-filters');
+    if (typeFilterEl) {
+      const btnAll = typeFilterEl.querySelector('[data-gallery-type="all"]');
+      const btnPhoto = typeFilterEl.querySelector('[data-gallery-type="photo"]');
+      const btnVideo = typeFilterEl.querySelector('[data-gallery-type="video"]');
+      if (btnAll) btnAll.textContent = `Todos (${allItems.length})`;
+      if (btnPhoto) btnPhoto.textContent = `Fotos (${photoCount})`;
+      if (btnVideo) btnVideo.textContent = `Videos (${videoCount})`;
+      typeFilterEl.querySelectorAll('[data-gallery-type]').forEach((btn) => {
+        btn.classList.toggle('selected', btn.dataset.galleryType === state.galleryTypeFilter);
+      });
+    }
+
+    const catFilterEl = $('gallery-cat-filters');
+    if (catFilterEl) {
+      catFilterEl.querySelectorAll('[data-gallery-cat]').forEach((btn) => {
+        btn.classList.toggle('selected', btn.dataset.galleryCat === state.galleryCatFilter);
+      });
+    }
+
+    const folderLink = $('link-open-drive-folder');
+    if (folderLink) {
+      if (state.driveStatus?.folderUrl) {
+        folderLink.href = state.driveStatus.folderUrl;
+        folderLink.classList.remove('hidden');
+      } else {
+        folderLink.classList.add('hidden');
+      }
+    }
+
+    const filtered = allItems.filter((item) => {
+      if (state.galleryTypeFilter === 'photo' && item.mediaType === 'video') return false;
+      if (state.galleryTypeFilter === 'video' && item.mediaType !== 'video') return false;
+      if (state.galleryCatFilter !== 'all' && item.category !== state.galleryCatFilter) return false;
+      return true;
+    });
+
     const grid = $('photos-gallery-grid');
-    if (photos.length === 0) {
+    if (!grid) return;
+
+    if (filtered.length === 0) {
+      const isFiltered = state.galleryTypeFilter !== 'all' || state.galleryCatFilter !== 'all';
       grid.innerHTML = `
-        <div class="empty-state" style="grid-column: 1 / -1;">
-          <strong>Sin fotos guardadas aún</strong>
-          Sube una foto desde Registro rápido o adjúntala en cualquier actividad de Elian.
+        <div class="empty-state">
+          <strong>${isFiltered ? 'Sin recuerdos con este filtro' : 'La galería está lista'}</strong>
+          ${
+            isFiltered
+              ? 'Prueba cambiando el filtro superior para ver todas las fotos y videos.'
+              : 'Toca "+ Subir fotos o videos" para guardar recuerdos de Elian (puedes subir varias fotos a la vez o videos).'
+          }
         </div>
       `;
       return;
     }
 
-    grid.innerHTML = photos
-      .map((p) => {
-        const catLabel = PHOTO_CATEGORY_LABELS[p.category] || 'Recuerdo';
-        return `
-          <button type="button" class="photo-tile" data-open-photo="${p.id}">
-            <img src="${escapeHtml(p.thumbDataUrl)}" alt="${escapeHtml(p.caption || 'Foto de Elian')}" loading="lazy" />
-            <div class="photo-tile-meta">
-              <strong>${escapeHtml(p.caption || catLabel)}</strong>
-              <span class="num">${formatShortDate(p.takenAt)} ${formatTime(p.takenAt)} · ${escapeHtml(p.caregiver)}</span>
-            </div>
-          </button>
-        `;
-      })
-      .join('');
+    // Agrupar recuerdos por fecha (más reciente primero)
+    const groups = new Map();
+    for (const item of filtered) {
+      const dk = getDateKey(item.takenAt);
+      if (!groups.has(dk)) groups.set(dk, []);
+      groups.get(dk).push(item);
+    }
+
+    const sectionsHtml = [];
+    for (const [dateKey, items] of groups.entries()) {
+      const tilesHtml = items
+        .map((p) => {
+          const catLabel = PHOTO_CATEGORY_LABELS[p.category] || 'Recuerdo';
+          const isVideo = p.mediaType === 'video';
+          const durLabel = isVideo && p.durationSeconds ? formatVideoDuration(p.durationSeconds) : '';
+          return `
+            <button type="button" class="photo-tile ${isVideo ? 'is-video' : ''}" data-open-photo="${p.id}">
+              <div class="photo-tile-media">
+                ${
+                  p.thumbDataUrl
+                    ? `<img src="${escapeHtml(p.thumbDataUrl)}" alt="${escapeHtml(p.caption || 'Recuerdo de Elian')}" loading="lazy" />`
+                    : `<div class="video-fallback-tile" aria-hidden="true"><span>Video</span></div>`
+                }
+                ${
+                  isVideo
+                    ? `<span class="video-play-overlay" aria-hidden="true">▶</span>
+                       <span class="video-duration-pill num">${durLabel || 'VIDEO'}</span>`
+                    : ''
+                }
+              </div>
+              <div class="photo-tile-meta">
+                <strong>${escapeHtml(p.caption || (isVideo ? 'Video de Elian' : catLabel))}</strong>
+                <span class="num">${formatTime(p.takenAt)} · ${escapeHtml(p.caregiver)}</span>
+              </div>
+            </button>
+          `;
+        })
+        .join('');
+
+      sectionsHtml.push(`
+        <section class="gallery-date-group">
+          <div class="gallery-date-heading">
+            <span>${escapeHtml(formatGalleryGroupDate(dateKey))}</span>
+            <span class="gallery-date-count num">${items.length}</span>
+          </div>
+          <div class="photo-grid">${tilesHtml}</div>
+        </section>
+      `);
+    }
+
+    grid.innerHTML = sectionsHtml.join('');
   }
 
   async function openPhotoViewer(photoId) {
-    const photo = (state.data?.photos || []).find((p) => p.id === photoId);
-    if (!photo) return;
+    const item = (state.data?.photos || []).find((p) => p.id === photoId);
+    if (!item) return;
 
-    state.viewerPhotoId = photo.id;
-    const catLabel = PHOTO_CATEGORY_LABELS[photo.category] || 'Recuerdo';
-    $('photo-viewer-title').textContent = photo.caption || catLabel;
-    $('photo-viewer-img').src = photo.thumbDataUrl || '';
-    $('photo-viewer-status').textContent = 'Cargando alta calidad desde Google Drive...';
-    $('photo-viewer-meta').textContent = `${catLabel} · ${formatShortDate(photo.takenAt)} ${formatTime(
-      photo.takenAt
-    )} · Subida por ${photo.caregiver}`;
-
+    state.viewerPhotoId = item.id;
+    const isVideo = item.mediaType === 'video';
+    const catLabel = PHOTO_CATEGORY_LABELS[item.category] || 'Recuerdo';
+    const imgEl = $('photo-viewer-img');
+    const videoEl = $('photo-viewer-video');
+    const statusEl = $('photo-viewer-status');
     const driveLink = $('photo-viewer-drive-link');
-    if (photo.webViewLink) {
-      driveLink.href = photo.webViewLink;
+    const delBtn = $('photo-viewer-delete');
+
+    $('photo-viewer-title').textContent = item.caption || (isVideo ? 'Video de Elian' : catLabel);
+    const metaParts = [
+      isVideo ? 'Video' : catLabel,
+      `${formatShortDate(item.takenAt)} ${formatTime(item.takenAt)}`,
+      `Por ${item.caregiver}`,
+    ];
+    if (isVideo && item.durationSeconds) metaParts.push(formatVideoDuration(item.durationSeconds));
+    if (item.fileSize) metaParts.push(formatFileSizeShort(item.fileSize));
+    $('photo-viewer-meta').textContent = metaParts.join(' · ');
+
+    if (delBtn) delBtn.textContent = isVideo ? 'Eliminar video' : 'Eliminar foto';
+
+    // Reset ambos elementos antes de cargar
+    videoEl.pause();
+    videoEl.removeAttribute('src');
+    videoEl.load();
+
+    if (isVideo) {
+      imgEl.classList.add('hidden');
+      videoEl.classList.remove('hidden');
+      if (item.thumbDataUrl) videoEl.poster = item.thumbDataUrl;
+      else videoEl.removeAttribute('poster');
+      statusEl.textContent = 'Cargando video...';
+      driveLink.classList.add('hidden');
+      $('photo-viewer-backdrop').classList.remove('hidden');
+
+      try {
+        const signedUrl = await getMediaSignedUrl(item.storagePath, 3600);
+        if (state.viewerPhotoId === item.id && signedUrl) {
+          videoEl.src = signedUrl;
+          videoEl.load();
+          statusEl.textContent = 'Listo para reproducir.';
+          driveLink.href = signedUrl;
+          driveLink.textContent = 'Abrir / Descargar video';
+          driveLink.classList.remove('hidden');
+        }
+      } catch {
+        if (state.viewerPhotoId === item.id) {
+          statusEl.textContent = 'No se pudo cargar el video en este momento.';
+        }
+      }
+      return;
+    }
+
+    // Foto (desde Drive o Supabase Storage)
+    videoEl.classList.add('hidden');
+    imgEl.classList.remove('hidden');
+    imgEl.src = item.thumbDataUrl || '';
+
+    if (item.webViewLink) {
+      driveLink.href = item.webViewLink;
+      driveLink.textContent = 'Abrir en Google Drive';
       driveLink.classList.remove('hidden');
     } else {
       driveLink.classList.add('hidden');
     }
 
+    statusEl.textContent = item.storagePath
+      ? 'Cargando foto en alta calidad...'
+      : 'Cargando alta calidad desde Google Drive...';
     $('photo-viewer-backdrop').classList.remove('hidden');
 
     try {
-      const full = await getFullPhotoFromDrive(photo.id);
-      if (state.viewerPhotoId === photo.id && full?.dataUrl) {
-        $('photo-viewer-img').src = full.dataUrl;
-        $('photo-viewer-status').textContent = 'Alta calidad cargada desde Google Drive.';
+      if (item.storagePath) {
+        const signedUrl = await getMediaSignedUrl(item.storagePath, 3600);
+        if (state.viewerPhotoId === item.id && signedUrl) {
+          imgEl.src = signedUrl;
+          statusEl.textContent = 'Foto cargada en alta calidad.';
+          driveLink.href = signedUrl;
+          driveLink.textContent = 'Abrir original';
+          driveLink.classList.remove('hidden');
+        }
+      } else {
+        const full = await getFullPhotoFromDrive(item.id);
+        if (state.viewerPhotoId === item.id && full?.dataUrl) {
+          imgEl.src = full.dataUrl;
+          statusEl.textContent = 'Alta calidad cargada desde Google Drive.';
+        }
       }
     } catch {
-      if (state.viewerPhotoId === photo.id) {
-        $('photo-viewer-status').textContent = 'Mostrando vista previa (no se pudo cargar alta calidad ahora).';
+      if (state.viewerPhotoId === item.id) {
+        statusEl.textContent = 'Mostrando vista previa (no se pudo cargar alta calidad ahora).';
       }
     }
   }
 
   function closePhotoViewer() {
+    const videoEl = $('photo-viewer-video');
+    if (videoEl) {
+      videoEl.pause();
+      videoEl.removeAttribute('src');
+      videoEl.load();
+    }
     $('photo-viewer-backdrop').classList.add('hidden');
     state.viewerPhotoId = null;
   }
@@ -2505,8 +2963,36 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    $('btn-goto-schedules').addEventListener('click', () => switchTab('schedules'));
-    $('btn-goto-history').addEventListener('click', () => switchTab('history'));
+    $('btn-goto-schedules').addEventListener('click', () => {
+      state.planView = 'schedules';
+      switchTab('schedules');
+    });
+    $('kpi-goto-plan')?.addEventListener('click', () => {
+      state.planView = 'schedules';
+      switchTab('schedules');
+    });
+    $('btn-goto-history').addEventListener('click', () => {
+      state.historyView = 'logs';
+      switchTab('history');
+    });
+
+    // Subvistas del Plan (Indicaciones / Recordatorios diarios) y formulario desplegable
+    document.querySelectorAll('[data-plan-view]').forEach((btn) => {
+      btn.addEventListener('click', () => switchPlanView(btn.dataset.planView));
+    });
+    $('btn-toggle-schedule-form')?.addEventListener('click', () => {
+      const isHidden = $('schedule-form-card').classList.contains('hidden');
+      setScheduleFormOpen(isHidden);
+      if (isHidden) $('sched-name')?.focus();
+    });
+    $('btn-close-schedule-form')?.addEventListener('click', () => setScheduleFormOpen(false));
+
+    // Formulario desplegable de notas compartidas
+    $('btn-toggle-note-form')?.addEventListener('click', () => {
+      const isHidden = $('shared-note-form-wrap').classList.contains('hidden');
+      setNoteFormOpen(isHidden);
+    });
+    $('btn-cancel-note-form')?.addEventListener('click', () => setNoteFormOpen(false));
 
     $('btn-migrate-legacy').addEventListener('click', async () => {
       const legacy = detectLegacyLocalData();
@@ -2542,10 +3028,10 @@
       const next = getSavedTheme() === 'night' ? 'day' : 'night';
       saveTheme(next);
       applyTheme(next);
-      if (state.activeTab === 'analytics') renderAnalyticsDashboard();
+      if (state.activeTab === 'history' && state.historyView === 'analytics') renderAnalyticsDashboard();
     });
 
-    // Controles del Dashboard
+    // Controles de Gráficas en Bitácora
     document.querySelectorAll('[data-dash-period]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.dashPeriod = btn.dataset.dashPeriod;
@@ -2562,7 +3048,7 @@
 
     let resizeTimer = null;
     window.addEventListener('resize', () => {
-      if (state.activeTab !== 'analytics') return;
+      if (state.activeTab !== 'history' || state.historyView !== 'analytics') return;
       if (resizeTimer) clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => renderAnalyticsDashboard(), 150);
     });
@@ -2571,8 +3057,10 @@
       btn.addEventListener('click', () => {
         const kind = btn.dataset.quick;
         if (kind === 'new-schedule') {
+          state.planView = 'schedules';
           switchTab('schedules');
-          $('sched-name').focus();
+          setScheduleFormOpen(true);
+          $('sched-name')?.focus();
         } else {
           openLogModal(kind);
         }
@@ -2684,14 +3172,24 @@
         return;
       }
 
-      if (e.target.closest('#btn-clear-modal-photo')) {
-        state.modalContext.selectedPhotoFile = null;
-        const inp = $('modal-photo-file');
-        const cam = $('modal-photo-camera');
-        if (inp) inp.value = '';
-        if (cam) cam.value = '';
-        const prev = $('modal-photo-preview');
-        if (prev) prev.classList.add('hidden');
+      const mediaCatChip = e.target.closest('[data-media-cat]');
+      if (mediaCatChip) {
+        state.modalContext.mediaCategory = mediaCatChip.dataset.mediaCat;
+        $('modal-media-cat-chips')
+          ?.querySelectorAll('.chip')
+          .forEach((c) => c.classList.toggle('selected', c === mediaCatChip));
+        return;
+      }
+
+      const removeMediaBtn = e.target.closest('[data-remove-media-idx]');
+      if (removeMediaBtn) {
+        const idx = Number(removeMediaBtn.dataset.removeMediaIdx);
+        const items = state.modalContext?.selectedMediaItems || [];
+        if (idx >= 0 && idx < items.length) {
+          if (items[idx].previewUrl) URL.revokeObjectURL(items[idx].previewUrl);
+          items.splice(idx, 1);
+          renderModalMediaQueue();
+        }
       }
     });
 
@@ -2704,32 +3202,38 @@
       ) {
         updateSleepModalDuration();
       }
-      if (e.target.id === 'modal-photo-file' || e.target.id === 'modal-photo-camera') {
-        const file = e.target.files?.[0] || null;
-        state.modalContext.selectedPhotoFile = file;
-        const prev = $('modal-photo-preview');
-        if (!file) {
-          if (prev) prev.classList.add('hidden');
-          return;
-        }
-        const reader = new FileReader();
-        reader.onload = () => {
-          const img = $('modal-photo-preview-img');
-          const nameEl = $('modal-photo-name');
-          if (img) img.src = reader.result;
-          if (nameEl) nameEl.textContent = file.name || 'Foto tomada';
-          if (prev) prev.classList.remove('hidden');
-        };
-        reader.readAsDataURL(file);
+      if (
+        e.target.id === 'modal-media-multi' ||
+        e.target.id === 'modal-photo-camera' ||
+        e.target.id === 'modal-video-camera'
+      ) {
+        addFilesToModalQueue(e.target.files);
+        e.target.value = '';
       }
     });
 
-    // Visor de fotos y galería
+    // Subvistas de Bitácora (Historial / Gráficas)
     document.querySelectorAll('[data-history-view]').forEach((btn) => {
       btn.addEventListener('click', () => switchHistoryView(btn.dataset.historyView));
     });
 
-    $('btn-upload-photo-gallery').addEventListener('click', () => openLogModal('photo'));
+    // Sección dedicada de Galería (filtros y subida múltiple)
+    $('btn-upload-media-gallery')?.addEventListener('click', () => openLogModal('media'));
+
+    $('gallery-type-filters')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-gallery-type]');
+      if (!chip) return;
+      state.galleryTypeFilter = chip.dataset.galleryType;
+      renderPhotosGallery();
+    });
+
+    $('gallery-cat-filters')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-gallery-cat]');
+      if (!chip) return;
+      state.galleryCatFilter = chip.dataset.galleryCat;
+      renderPhotosGallery();
+    });
+
     $('close-photo-viewer').addEventListener('click', closePhotoViewer);
     $('photo-viewer-backdrop').addEventListener('click', (e) => {
       if (e.target.id === 'photo-viewer-backdrop') closePhotoViewer();
@@ -2737,22 +3241,30 @@
 
     $('photo-viewer-delete').addEventListener('click', async () => {
       const photoId = state.viewerPhotoId;
-      if (!photoId || !confirm('¿Eliminar esta foto de la bitácora y enviarla a la papelera de Google Drive?')) {
+      const item = (state.data?.photos || []).find((p) => p.id === photoId);
+      if (!item) return;
+      const isVideo = item.mediaType === 'video';
+      const confirmMsg = isVideo
+        ? '¿Eliminar este video permanentemente de la galería?'
+        : item.storagePath
+        ? '¿Eliminar esta foto permanentemente de la galería?'
+        : '¿Eliminar esta foto de la galería y enviarla a la papelera de Google Drive?';
+      if (!confirm(confirmMsg)) {
         return;
       }
       const btn = $('photo-viewer-delete');
       btn.disabled = true;
       btn.textContent = 'Eliminando...';
       try {
-        await deletePhotoFromDrive(photoId);
+        await deleteMediaItem(item);
         closePhotoViewer();
         await refreshFromCloud(true);
-        showToast('Foto eliminada');
+        showToast(isVideo ? 'Video eliminado' : 'Foto eliminada');
       } catch (err) {
         showToast(err.message);
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Eliminar foto';
+        btn.textContent = isVideo ? 'Eliminar video' : 'Eliminar foto';
       }
     });
 
@@ -3051,6 +3563,7 @@
         });
         input.value = '';
         $('shared-note-pin').checked = false;
+        setNoteFormOpen(false);
         await refreshFromCloud(true);
         showToast('Nota compartida agregada');
       } catch (err) {
@@ -3190,6 +3703,7 @@
         $('sched-name').value = '';
         $('sched-dosage').value = '';
         $('sched-notes').value = '';
+        setScheduleFormOpen(false);
         await refreshFromCloud(true);
         showToast(
           isSingle

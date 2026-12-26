@@ -167,7 +167,7 @@
       sb.from('care_schedules').select('*').order('created_at', { ascending: false }),
       sb.from('care_doses').select('*').order('dose_index', { ascending: true }),
       sb.from('elian_settings').select('*').eq('id', 1).maybeSingle(),
-      sb.from('elian_photos').select('*').order('taken_at', { ascending: false }).limit(200),
+      sb.from('elian_photos').select('*').order('taken_at', { ascending: false }).limit(300),
       sb
         .from('shared_notes')
         .select('*')
@@ -242,8 +242,13 @@
       logId: p.log_id || null,
       category: p.category || 'recuerdo',
       caption: p.caption || '',
-      driveFileId: p.drive_file_id,
-      fileName: p.drive_file_name,
+      mediaType: p.media_type === 'video' ? 'video' : 'photo',
+      mimeType: p.mime_type || 'image/jpeg',
+      storagePath: p.storage_path || null,
+      durationSeconds: p.duration_seconds != null ? Number(p.duration_seconds) : null,
+      fileSize: p.file_size != null ? Number(p.file_size) : null,
+      driveFileId: p.drive_file_id || null,
+      fileName: p.drive_file_name || '',
       webViewLink: p.drive_web_url || '',
       thumbDataUrl: p.thumb_data_url || '',
       takenAt: p.taken_at,
@@ -719,6 +724,126 @@
     return await invokeDriveAction({ action: 'admin_save_config', webhookUrl });
   }
 
+  const MEDIA_BUCKET = 'elian-media';
+  const MAX_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB
+
+  function isVideoFile(file) {
+    if (!file) return false;
+    if (String(file.type || '').toLowerCase().startsWith('video/')) return true;
+    return /\.(mp4|mov|webm|m4v|3gp|ogv)$/i.test(String(file.name || ''));
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    const parts = String(dataUrl).split(',');
+    const mimeMatch = (parts[0] || '').match(/:(.*?);/);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    const binary = atob(parts[1] || '');
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+
+  function extractVideoMeta(file) {
+    return new Promise((resolve) => {
+      const objectUrl = URL.createObjectURL(file);
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = 'metadata';
+
+      let settled = false;
+      let durationSeconds = null;
+
+      const finish = (thumbDataUrl) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try {
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+        } catch {
+          // ignorar
+        }
+        URL.revokeObjectURL(objectUrl);
+        resolve({ thumbDataUrl: thumbDataUrl || '', durationSeconds });
+      };
+
+      const timer = setTimeout(() => finish(''), 5500);
+
+      video.onerror = () => finish('');
+
+      video.onloadedmetadata = () => {
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          durationSeconds = Math.round(video.duration);
+        }
+        const seekTarget =
+          Number.isFinite(video.duration) && video.duration > 0.4
+            ? Math.min(0.6, video.duration / 3)
+            : 0.05;
+        try {
+          video.currentTime = seekTarget;
+        } catch {
+          finish('');
+        }
+      };
+
+      video.onseeked = () => {
+        try {
+          let w = video.videoWidth || 0;
+          let h = video.videoHeight || 0;
+          if (!w || !h) {
+            finish('');
+            return;
+          }
+          const maxSide = 420;
+          if (w > maxSide || h > maxSide) {
+            const ratio = Math.min(maxSide / w, maxSide / h);
+            w = Math.max(1, Math.round(w * ratio));
+            h = Math.max(1, Math.round(h * ratio));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(video, 0, 0, w, h);
+          const thumb = canvas.toDataURL('image/jpeg', 0.72);
+          finish(thumb);
+        } catch {
+          finish('');
+        }
+      };
+
+      video.src = objectUrl;
+    });
+  }
+
+  function guessVideoExtension(file) {
+    const nameMatch = String(file.name || '').match(/\.([a-z0-9]{2,5})$/i);
+    if (nameMatch) {
+      const ext = nameMatch[1].toLowerCase();
+      if (['mp4', 'mov', 'webm', 'm4v', '3gp', 'ogv'].includes(ext)) return ext;
+    }
+    const mime = String(file.type || '').toLowerCase();
+    if (mime.includes('quicktime')) return 'mov';
+    if (mime.includes('webm')) return 'webm';
+    if (mime.includes('3gpp')) return '3gp';
+    return 'mp4';
+  }
+
+  function guessVideoMimeType(file, ext) {
+    const raw = String(file.type || '').toLowerCase().trim();
+    const allowed = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v', 'video/3gpp', 'video/ogg'];
+    if (allowed.includes(raw)) return raw;
+    if (ext === 'mov') return 'video/quicktime';
+    if (ext === 'webm') return 'video/webm';
+    if (ext === 'm4v') return 'video/x-m4v';
+    if (ext === '3gp') return 'video/3gpp';
+    if (ext === 'ogv') return 'video/ogg';
+    return 'video/mp4';
+  }
+
   async function uploadPhotoToDrive({ file, category, caption, logId, takenAt }) {
     const { base64, mimeType, thumbDataUrl } = await compressImageFile(file);
     const d = takenAt ? new Date(takenAt) : new Date();
@@ -726,7 +851,11 @@
       d.getDate()
     ).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}-${String(d.getMinutes()).padStart(2, '0')}`;
     const safeCat = String(category || 'recuerdo').replace(/[^a-z0-9_-]/gi, '');
-    const fileName = `Elian_${stamp}_${safeCat}.jpg`;
+    const uniq = Math.random().toString(36).slice(2, 6);
+    const fileName = `Elian_${stamp}_${safeCat}_${uniq}.jpg`;
+    const driveCat = ['feeding', 'diaper', 'gas', 'routine', 'recuerdo'].includes(category)
+      ? category
+      : 'recuerdo';
 
     const res = await invokeDriveAction({
       action: 'upload',
@@ -734,12 +863,138 @@
       mimeType,
       fileName,
       thumbDataUrl,
-      category: category || 'recuerdo',
+      category: driveCat,
       caption: caption || '',
       logId: logId || null,
       takenAt: d.toISOString(),
     });
     return res.photo;
+  }
+
+  async function uploadMediaItem({
+    file,
+    category = 'recuerdo',
+    caption = '',
+    logId = null,
+    takenAt = null,
+    caregiverName = 'Cuidador',
+    userId = null,
+    driveConfigured = false,
+  }) {
+    const d = takenAt ? new Date(takenAt) : new Date();
+    const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}-${String(d.getMinutes()).padStart(2, '0')}`;
+    const safeCat = ['feeding', 'diaper', 'sleep', 'gas', 'routine', 'recuerdo'].includes(category)
+      ? category
+      : 'recuerdo';
+    const uniq = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
+    // 1. Videos -> Supabase Storage privado (soporta streaming nativo iOS/Android hasta 50 MB)
+    if (isVideoFile(file)) {
+      if (file.size > MAX_VIDEO_BYTES) {
+        const mb = (file.size / (1024 * 1024)).toFixed(1);
+        throw new Error(`El video pesa ${mb} MB y el máximo permitido es 50 MB.`);
+      }
+      const sb = getClient();
+      const ext = guessVideoExtension(file);
+      const mimeType = guessVideoMimeType(file, ext);
+      const fileName = `Elian_${stamp}_${safeCat}_${uniq}.${ext}`;
+      const storagePath = `videos/${ym}/${fileName}`;
+
+      const { thumbDataUrl, durationSeconds } = await extractVideoMeta(file);
+
+      const { error: upErr } = await sb.storage.from(MEDIA_BUCKET).upload(storagePath, file, {
+        contentType: mimeType,
+        upsert: false,
+      });
+      if (upErr) throw new Error(upErr.message || 'No se pudo subir el video.');
+
+      const { data: row, error: insErr } = await sb
+        .from('elian_photos')
+        .insert({
+          log_id: logId || null,
+          category: safeCat,
+          caption: String(caption || '').trim().slice(0, 300),
+          media_type: 'video',
+          mime_type: mimeType,
+          storage_path: storagePath,
+          duration_seconds: durationSeconds,
+          file_size: file.size || null,
+          drive_file_id: null,
+          drive_file_name: fileName,
+          drive_web_url: '',
+          thumb_data_url: String(thumbDataUrl || '').slice(0, 120000),
+          taken_at: d.toISOString(),
+          caregiver_name: caregiverName,
+          created_by: userId || null,
+        })
+        .select('*')
+        .single();
+
+      if (insErr) {
+        await sb.storage.from(MEDIA_BUCKET).remove([storagePath]).catch(() => {});
+        throw new Error(insErr.message || 'No se pudo registrar el video en la galería.');
+      }
+      return row;
+    }
+
+    // 2. Fotos -> Google Drive si está conectado; respaldo directo en Supabase Storage si no
+    if (driveConfigured) {
+      return await uploadPhotoToDrive({ file, category: safeCat, caption, logId, takenAt: d.toISOString() });
+    }
+
+    const sb = getClient();
+    const img = await loadImageFromFile(file);
+    const fullDataUrl = renderResizedDataUrl(img, 1600, 0.82);
+    const thumbDataUrl = renderResizedDataUrl(img, 380, 0.72);
+    const blob = dataUrlToBlob(fullDataUrl);
+    const fileName = `Elian_${stamp}_${safeCat}_${uniq}.jpg`;
+    const storagePath = `photos/${ym}/${fileName}`;
+
+    const { error: upErr } = await sb.storage.from(MEDIA_BUCKET).upload(storagePath, blob, {
+      contentType: 'image/jpeg',
+      upsert: false,
+    });
+    if (upErr) throw new Error(upErr.message || 'No se pudo subir la foto.');
+
+    const { data: row, error: insErr } = await sb
+      .from('elian_photos')
+      .insert({
+        log_id: logId || null,
+        category: safeCat,
+        caption: String(caption || '').trim().slice(0, 300),
+        media_type: 'photo',
+        mime_type: 'image/jpeg',
+        storage_path: storagePath,
+        file_size: blob.size || null,
+        drive_file_id: null,
+        drive_file_name: fileName,
+        drive_web_url: '',
+        thumb_data_url: thumbDataUrl.slice(0, 120000),
+        taken_at: d.toISOString(),
+        caregiver_name: caregiverName,
+        created_by: userId || null,
+      })
+      .select('*')
+      .single();
+
+    if (insErr) {
+      await sb.storage.from(MEDIA_BUCKET).remove([storagePath]).catch(() => {});
+      throw new Error(insErr.message || 'No se pudo registrar la foto.');
+    }
+    return row;
+  }
+
+  async function getMediaSignedUrl(storagePath, expiresIn = 3600) {
+    if (!storagePath) return '';
+    const sb = getClient();
+    const { data, error } = await sb.storage.from(MEDIA_BUCKET).createSignedUrl(storagePath, expiresIn);
+    if (error || !data?.signedUrl) {
+      throw new Error(error?.message || 'No se pudo obtener el enlace del archivo.');
+    }
+    return data.signedUrl;
   }
 
   async function getFullPhotoFromDrive(photoId) {
@@ -748,6 +1003,18 @@
 
   async function deletePhotoFromDrive(photoId) {
     return await invokeDriveAction({ action: 'delete', photoId });
+  }
+
+  async function deleteMediaItem(item) {
+    if (!item) return;
+    if (item.storagePath) {
+      const sb = getClient();
+      await sb.storage.from(MEDIA_BUCKET).remove([item.storagePath]).catch(() => {});
+      const { error } = await sb.from('elian_photos').delete().eq('id', item.id);
+      if (error) throw new Error(error.message);
+      return;
+    }
+    await deletePhotoFromDrive(item.id);
   }
 
   // ==========================================================================
@@ -928,9 +1195,13 @@
     getDriveStatus,
     getDriveAdminSetup,
     saveDriveAdminConfig,
+    isVideoFile,
     uploadPhotoToDrive,
+    uploadMediaItem,
+    getMediaSignedUrl,
     getFullPhotoFromDrive,
     deletePhotoFromDrive,
+    deleteMediaItem,
     detectLegacyLocalData,
     dismissLegacyLocalData,
     migrateLegacyLocalDataToCloud,

@@ -43,6 +43,14 @@
     updateSharedNote,
     deleteSharedNote,
     updateSettings,
+    updateBabyProfileAndTimers,
+    insertGrowthRecord,
+    deleteGrowthRecord,
+    updateMilestone,
+    getPushStatus,
+    subscribeDevicePush,
+    unsubscribeDevicePush,
+    sendTestPush,
     subscribeSharedChanges,
     listCaregivers,
     createUserByAdmin,
@@ -73,6 +81,7 @@
     data: null,
     caregivers: [],
     driveStatus: { configured: false, folderUrl: '' },
+    pushStatus: { publicKey: '', subscribed: false, deviceCount: 0, endpoint: '' },
     activeTab: 'dashboard',
     planView: 'schedules',
     dashPeriod: 'daily',
@@ -82,10 +91,13 @@
     historyFilter: 'all',
     galleryTypeFilter: 'all',
     galleryCatFilter: 'all',
+    reportDays: 1,
+    lastReportText: '',
     modalContext: null,
     viewerPhotoId: null,
     swRegistration: null,
     clockTimer: null,
+    liveTimerTick: null,
     unsubscribeRealtime: null,
     schedMode: 'repeat',
     schedNotifyOffsets: [60, 30, 0],
@@ -93,6 +105,16 @@
     noteCategory: 'recordatorio',
     notesFilter: 'pending',
   };
+
+  const HEALTH_SYMPTOM_OPTIONS = [
+    'Cólicos',
+    'Congestión nasal',
+    'Tos',
+    'Vómito / Reflujo',
+    'Irritabilidad',
+    'Erupción piel',
+    'Post-vacuna',
+  ];
 
   const NOTE_CATEGORY_LABELS = {
     recordatorio: '📌 Recordatorio',
@@ -139,6 +161,79 @@
     const b = Number(bytes) || 0;
     if (b < 1024 * 1024) return `${Math.max(1, Math.round(b / 1024))} KB`;
     return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function formatElapsedTimer(startedISO) {
+    if (!startedISO) return '00:00';
+    const sec = Math.max(0, Math.floor((Date.now() - new Date(startedISO).getTime()) / 1000));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function computeBabyAge(birthDateStr) {
+    if (!birthDateStr) return null;
+    const [y, m, d] = String(birthDateStr).split('-').map(Number);
+    if (!y || !m || !d) return null;
+    const birth = new Date(y, m - 1, d, 0, 0, 0, 0);
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const diffDays = Math.max(0, Math.floor((today.getTime() - birth.getTime()) / 86400000));
+    const weeks = Math.floor(diffDays / 7);
+    const remDaysWeek = diffDays % 7;
+
+    let months = (today.getFullYear() - birth.getFullYear()) * 12 + (today.getMonth() - birth.getMonth());
+    let remDaysMonth = today.getDate() - birth.getDate();
+    if (remDaysMonth < 0) {
+      months = Math.max(0, months - 1);
+      const prevMonthDays = new Date(today.getFullYear(), today.getMonth(), 0).getDate();
+      remDaysMonth += prevMonthDays;
+    }
+
+    let shortLabel = '';
+    let detailLabel = '';
+    if (diffDays < 14) {
+      shortLabel = `${diffDays} ${diffDays === 1 ? 'día' : 'días'}`;
+      detailLabel = `Recién nacido · ${shortLabel}`;
+    } else if (diffDays < 60) {
+      shortLabel = `${weeks} sem${remDaysWeek > 0 ? ` ${remDaysWeek}d` : ''}`;
+      detailLabel = `${weeks} semanas y ${remDaysWeek} ${remDaysWeek === 1 ? 'día' : 'días'} (${diffDays} días)`;
+    } else {
+      shortLabel = `${months} m${remDaysMonth > 0 ? ` ${remDaysMonth}d` : ''}`;
+      detailLabel = `${months} ${months === 1 ? 'mes' : 'meses'} y ${remDaysMonth} ${remDaysMonth === 1 ? 'día' : 'días'}`;
+    }
+
+    return { days: diffDays, weeks, months, shortLabel, detailLabel };
+  }
+
+  function getRecommendedWakeWindow(ageDays) {
+    // Ventanas de vigilia pediátricas estándar (estilo Huckleberry SweetSpot)
+    if (ageDays == null) return { min: 60, max: 90, label: '60–90 min (estimado)' };
+    if (ageDays <= 28) return { min: 45, max: 60, label: '45–60 min (0–4 sem)' };
+    if (ageDays <= 60) return { min: 60, max: 90, label: '60–90 min (1–2 meses)' };
+    if (ageDays <= 120) return { min: 75, max: 120, label: '1 h 15 m – 2 h (3–4 meses)' };
+    if (ageDays <= 180) return { min: 120, max: 150, label: '2 – 2 h 30 m (5–6 meses)' };
+    if (ageDays <= 270) return { min: 150, max: 210, label: '2 h 30 m – 3 h 30 m (7–9 meses)' };
+    return { min: 180, max: 240, label: '3 – 4 h (10+ meses)' };
+  }
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  function detectDevicePlatform() {
+    if (isIOSDevice()) return isStandalonePwa() ? 'ios-pwa' : 'ios-safari';
+    if (/Android/i.test(navigator.userAgent)) return 'android';
+    return 'desktop';
   }
 
   const FEED_LABELS = {
@@ -221,12 +316,83 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-12');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-13');
       state.swRegistration = reg;
       return reg;
     } catch {
       return null;
     }
+  }
+
+  async function syncPushSubscriptionStatus() {
+    if (!state.user) return;
+    try {
+      let currentEndpoint = '';
+      if ('serviceWorker' in navigator && 'PushManager' in window) {
+        const reg = state.swRegistration || (await navigator.serviceWorker.getRegistration());
+        const existingSub = reg?.pushManager ? await reg.pushManager.getSubscription() : null;
+        currentEndpoint = existingSub?.endpoint || '';
+      }
+      const status = await getPushStatus(currentEndpoint);
+      state.pushStatus = {
+        publicKey: status.publicKey || '',
+        subscribed: Boolean(status.subscribed && currentEndpoint),
+        deviceCount: Number(status.deviceCount || 0),
+        endpoint: currentEndpoint,
+      };
+      // Si el navegador tiene permiso y suscripción activa pero no estaba sincronizada en el servidor, resincronizar
+      if (
+        'Notification' in window &&
+        Notification.permission === 'granted' &&
+        currentEndpoint &&
+        !status.subscribed
+      ) {
+        const reg = state.swRegistration || (await navigator.serviceWorker.ready);
+        const sub = await reg?.pushManager?.getSubscription();
+        if (sub) {
+          await subscribeDevicePush(sub.toJSON(), detectDevicePlatform());
+          state.pushStatus.subscribed = true;
+        }
+      }
+    } catch {
+      // mantener estado previo sin bloquear la app
+    }
+    renderNotificationStatus();
+  }
+
+  async function subscribeCurrentDeviceToPush() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      throw new Error('Este navegador no soporta Push en segundo plano.');
+    }
+    const reg = (await registerServiceWorker()) || (await navigator.serviceWorker.ready);
+    const readyReg = reg || (await navigator.serviceWorker.ready);
+    if (!readyReg?.pushManager) {
+      throw new Error('PushManager no disponible. En iPhone debes abrir Elian desde el ícono en tu pantalla de inicio.');
+    }
+
+    let publicKey = state.pushStatus.publicKey;
+    if (!publicKey) {
+      const st = await getPushStatus('');
+      publicKey = st.publicKey || '';
+      state.pushStatus.publicKey = publicKey;
+    }
+    if (!publicKey) {
+      throw new Error('No se pudo obtener la llave VAPID del servidor.');
+    }
+
+    let sub = await readyReg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await readyReg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey),
+      });
+    }
+
+    const subJson = sub.toJSON();
+    await subscribeDevicePush(subJson, detectDevicePlatform());
+    state.pushStatus.subscribed = true;
+    state.pushStatus.endpoint = subJson.endpoint || '';
+    return subJson;
   }
 
   async function syncAuthToServiceWorker() {
@@ -393,52 +559,88 @@
   function renderNotificationStatus() {
     const tag = $('notif-status-tag');
     const help = $('notif-help-text');
+    const platformMeta = $('notif-platform-meta');
+    const iosGuide = $('ios-install-guide');
     const enableBtn = $('btn-enable-notif');
-    const testBtn = $('btn-test-notif');
+    const testWrap = $('push-test-actions');
+    const disableBtn = $('btn-disable-push');
     if (!tag || !help) return;
 
     const ios = isIOSDevice();
     const standalone = isStandalonePwa();
+    const hasPush = 'PushManager' in window && 'serviceWorker' in navigator;
+    const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+    const isPushSubscribed = Boolean(state.pushStatus?.subscribed);
+
+    if (platformMeta) {
+      platformMeta.textContent = ios
+        ? standalone
+          ? 'iPhone (App instalada en pantalla de inicio)'
+          : 'iPhone (navegador Safari — falta agregar a Inicio)'
+        : /Android/i.test(navigator.userAgent)
+        ? 'Android (Web Push nativo)'
+        : 'Escritorio (Web Push)';
+    }
 
     if (ios && !standalone) {
-      tag.textContent = 'Instalar app';
+      tag.textContent = 'Instalar en Inicio';
       tag.className = 'status-tag pending';
       help.textContent =
-        'En iPhone, Safari solo permite notificaciones si primero agregas esta página a tu pantalla de inicio: toca Compartir → Agregar a pantalla de inicio, abre el ícono de Elian y vuelve aquí para activarlas.';
-      enableBtn.textContent = 'Activar notificaciones (requiere abrir desde pantalla de inicio)';
-      testBtn.classList.add('hidden');
+        'En iPhone, Apple solo permite notificaciones push reales cuando Elian se abre desde el ícono de tu pantalla de inicio (como una app nativa).';
+      iosGuide?.classList.remove('hidden');
+      enableBtn.textContent = 'Ya la abrí desde pantalla de inicio → Activar';
+      testWrap?.classList.add('hidden');
+      disableBtn?.classList.add('hidden');
       return;
     }
+
+    iosGuide?.classList.add('hidden');
 
     if (!('Notification' in window)) {
       tag.textContent = 'No disponible';
       tag.className = 'status-tag overdue';
-      help.textContent = 'Este navegador no soporta notificaciones web.';
-      testBtn.classList.add('hidden');
+      help.textContent = 'Este navegador no soporta notificaciones web (en iPhone requiere iOS 16.4 o superior).';
+      testWrap?.classList.add('hidden');
+      disableBtn?.classList.add('hidden');
       return;
     }
 
-    if (Notification.permission === 'granted') {
-      tag.textContent = 'Activas';
+    if (perm === 'granted' && isPushSubscribed) {
+      tag.textContent = 'Push activo';
       tag.className = 'status-tag done';
       help.textContent =
-        'Notificaciones activadas en este dispositivo mientras la app esté abierta o en segundo plano reciente.';
-      enableBtn.textContent = 'Notificaciones activas';
-      testBtn.classList.remove('hidden');
-    } else if (Notification.permission === 'denied') {
+        'Notificaciones Push en segundo plano activas: recibirás alertas de dosis y recordatorios incluso con la pantalla bloqueada o la app cerrada.';
+      enableBtn.textContent = 'Re-sincronizar Push en este dispositivo';
+      testWrap?.classList.remove('hidden');
+      disableBtn?.classList.remove('hidden');
+    } else if (perm === 'granted') {
+      tag.textContent = 'Solo abierta';
+      tag.className = 'status-tag pending';
+      help.textContent = hasPush
+        ? 'Tienes permiso local, pero falta activar el Push en segundo plano para que lleguen con la pantalla bloqueada en iPhone/Android.'
+        : 'Notificaciones activadas mientras la app esté abierta.';
+      enableBtn.textContent = hasPush
+        ? 'Activar Push en segundo plano ahora'
+        : 'Notificaciones locales activas';
+      testWrap?.classList.remove('hidden');
+      disableBtn?.classList.add('hidden');
+    } else if (perm === 'denied') {
       tag.textContent = 'Bloqueadas';
       tag.className = 'status-tag overdue';
-      help.textContent =
-        'Están bloqueadas en los ajustes del navegador/celular. Habilítalas en Configuración → Notificaciones para Elian.';
+      help.textContent = ios
+        ? 'Están bloqueadas en tu iPhone. Ve a Configuración → Notificaciones → Elian y activa "Permitir notificaciones".'
+        : 'Están bloqueadas en los ajustes del navegador. Habilítalas para Elian y vuelve a intentar.';
       enableBtn.textContent = 'Reintentar activación';
-      testBtn.classList.add('hidden');
+      testWrap?.classList.add('hidden');
+      disableBtn?.classList.add('hidden');
     } else {
       tag.textContent = 'Desactivadas';
       tag.className = 'status-tag pending';
       help.textContent =
-        'Activa los avisos para recibir alertas cuando falten pocos minutos para leche, fórmula o medicamentos.';
-      enableBtn.textContent = 'Activar notificaciones en este dispositivo';
-      testBtn.classList.add('hidden');
+        'Activa Push para recibir avisos con sonido en tu pantalla bloqueada 15 min antes, a la hora exacta y si alguna dosis se atrasa.';
+      enableBtn.textContent = 'Activar notificaciones Push en este dispositivo';
+      testWrap?.classList.add('hidden');
+      disableBtn?.classList.add('hidden');
     }
   }
 
@@ -560,6 +762,7 @@
     initScheduleFormDefaults();
     await refreshFromCloud(false);
     await syncAuthToServiceWorker();
+    syncPushSubscriptionStatus();
     checkLegacyMigrationBanner();
     syncSettingsForms();
     renderNotificationStatus();
@@ -599,6 +802,11 @@
       }
     }, 30000);
 
+    if (state.liveTimerTick) clearInterval(state.liveTimerTick);
+    state.liveTimerTick = setInterval(() => {
+      updateLiveTimerClocks();
+    }, 1000);
+
     if (showLoginAlerts) {
       openLoginAlertsModal();
     }
@@ -608,6 +816,10 @@
     if (state.clockTimer) {
       clearInterval(state.clockTimer);
       state.clockTimer = null;
+    }
+    if (state.liveTimerTick) {
+      clearInterval(state.liveTimerTick);
+      state.liveTimerTick = null;
     }
     if (state.unsubscribeRealtime) {
       state.unsubscribeRealtime();
@@ -628,17 +840,21 @@
   // Navegación y Renderizado General
   // ==========================================================================
   function switchPlanView(view) {
-    state.planView = view === 'reminders' ? 'reminders' : 'schedules';
+    state.planView = ['schedules', 'reminders', 'health'].includes(view) ? view : 'schedules';
     $('seg-plan-schedules')?.classList.toggle('active', state.planView === 'schedules');
     $('seg-plan-reminders')?.classList.toggle('active', state.planView === 'reminders');
+    $('seg-plan-health')?.classList.toggle('active', state.planView === 'health');
     $('plan-schedules-view')?.classList.toggle('hidden', state.planView !== 'schedules');
     $('plan-reminders-view')?.classList.toggle('hidden', state.planView !== 'reminders');
+    $('plan-health-view')?.classList.toggle('hidden', state.planView !== 'health');
     if (state.planView === 'schedules') {
       renderSchedulePreview();
       renderSchedulesList();
-    } else {
+    } else if (state.planView === 'reminders') {
       renderAllOffsetPickers();
       renderFixedReminders();
+    } else {
+      renderPlanHealthView();
     }
   }
 
@@ -701,9 +917,11 @@
       requestAnimationFrame(() => renderAnalyticsDashboard());
     }
     renderSchedulesList();
+    renderPlanHealthView();
     renderHistory();
     renderPhotosGallery();
     renderFixedReminders();
+    syncSettingsForms();
     renderNotificationStatus();
     if (state.user?.role === 'admin') {
       renderAdminUsers();
@@ -719,6 +937,17 @@
       day: 'numeric',
       month: 'short',
     });
+
+    const ageEl = $('header-baby-age');
+    const age = computeBabyAge(state.data?.settings?.babyBirthDate);
+    if (ageEl) {
+      if (age) {
+        ageEl.textContent = age.shortLabel;
+        ageEl.classList.remove('hidden');
+      } else {
+        ageEl.classList.add('hidden');
+      }
+    }
   }
 
   // ==========================================================================
@@ -741,6 +970,17 @@
     } else {
       badge.classList.add('hidden');
       alertsBtn.classList.remove('has-alert');
+    }
+
+    // Sincronizar globito rojo del ícono en pantalla de inicio (iPhone iOS 16.4+ / Android)
+    try {
+      if (urgentOrSoon > 0 && typeof navigator.setAppBadge === 'function') {
+        navigator.setAppBadge(urgentOrSoon).catch(() => {});
+      } else if (urgentOrSoon === 0 && typeof navigator.clearAppBadge === 'function') {
+        navigator.clearAppBadge().catch(() => {});
+      }
+    } catch {
+      // ignorar
     }
 
     if ('Notification' in window && Notification.permission === 'granted') {
@@ -960,11 +1200,575 @@
         ? `Rutina ${doneRoutine} / 2`
         : `${pendingToday} pend. · Rutina ${doneRoutine}/2`;
 
+    renderLiveTimers();
+    renderWakeWindowCard();
     renderPendingPostFeedCard();
     renderRoutineCards(todayKey);
     renderSharedNotes();
     renderDashboardDoses();
     renderRecentLogs(todayLogs);
+  }
+
+  // ==========================================================================
+  // Cronómetros en Vivo Compartidos (Sueño, Lactancia L/R, Boca Abajo) + Ventana de Vigilia
+  // ==========================================================================
+  function getActiveTimers() {
+    return state.data?.settings?.activeTimers || {};
+  }
+
+  function renderLiveTimers() {
+    if (!state.data) return;
+    const timers = getActiveTimers();
+    const banner = $('active-timers-banner');
+    const lastSide = state.data.settings.lastBreastSide || null;
+    const sidePill = $('last-breast-side-pill');
+
+    if (sidePill) {
+      if (lastSide === 'left' || lastSide === 'right') {
+        const lastTxt = lastSide === 'left' ? 'Izq' : 'Der';
+        const nextTxt = lastSide === 'left' ? 'Der' : 'Izq';
+        sidePill.textContent = `Último: ${lastTxt} · Sugerido: ${nextTxt}`;
+        sidePill.classList.remove('hidden');
+      } else {
+        sidePill.classList.add('hidden');
+      }
+    }
+
+    // Resaltar lado sugerido (Nara Baby / Huckleberry) y botones activos
+    const sleepBtn = $('btn-timer-sleep');
+    const leftBtn = $('btn-timer-feed-left');
+    const rightBtn = $('btn-timer-feed-right');
+    const tummyBtn = $('btn-timer-tummy');
+
+    sleepBtn?.classList.toggle('is-running', Boolean(timers.sleep?.startedAt));
+    leftBtn?.classList.toggle('is-running', timers.feeding?.side === 'left');
+    rightBtn?.classList.toggle('is-running', timers.feeding?.side === 'right');
+    tummyBtn?.classList.toggle('is-running', Boolean(timers.tummy?.startedAt));
+
+    leftBtn?.classList.toggle('is-suggested', !timers.feeding?.startedAt && lastSide === 'right');
+    rightBtn?.classList.toggle('is-suggested', !timers.feeding?.startedAt && lastSide === 'left');
+
+    if ($('btn-timer-sleep-sub')) {
+      $('btn-timer-sleep-sub').textContent = timers.sleep?.startedAt
+        ? 'Durmiendo ahora...'
+        : 'Iniciar siesta / noche';
+    }
+    if ($('btn-timer-left-sub')) {
+      $('btn-timer-left-sub').textContent =
+        timers.feeding?.side === 'left'
+          ? 'En curso...'
+          : lastSide === 'right'
+          ? 'Sugerido ahora'
+          : 'Iniciar lado izq.';
+    }
+    if ($('btn-timer-right-sub')) {
+      $('btn-timer-right-sub').textContent =
+        timers.feeding?.side === 'right'
+          ? 'En curso...'
+          : lastSide === 'left'
+          ? 'Sugerido ahora'
+          : 'Iniciar lado der.';
+    }
+    if ($('btn-timer-tummy-sub')) {
+      $('btn-timer-tummy-sub').textContent = timers.tummy?.startedAt ? 'En curso...' : 'Tummy time';
+    }
+
+    const activeEntries = [];
+    if (timers.sleep?.startedAt) {
+      activeEntries.push({
+        kind: 'sleep',
+        title: `😴 Durmiendo · desde ${formatTime(timers.sleep.startedAt)}`,
+        startedAt: timers.sleep.startedAt,
+        by: timers.sleep.by || '',
+        stopLabel: 'Despertó y guardar',
+      });
+    }
+    if (timers.feeding?.startedAt) {
+      const sideLabel = timers.feeding.side === 'right' ? 'Pecho derecho' : 'Pecho izquierdo';
+      activeEntries.push({
+        kind: 'feeding',
+        title: `🤱 ${sideLabel} · desde ${formatTime(timers.feeding.startedAt)}`,
+        startedAt: timers.feeding.startedAt,
+        by: timers.feeding.by || '',
+        stopLabel: 'Terminar y guardar',
+      });
+    }
+    if (timers.tummy?.startedAt) {
+      activeEntries.push({
+        kind: 'tummy',
+        title: `👶 Boca abajo · desde ${formatTime(timers.tummy.startedAt)}`,
+        startedAt: timers.tummy.startedAt,
+        by: timers.tummy.by || '',
+        stopLabel: 'Finalizar y guardar',
+      });
+    }
+
+    if (!banner) return;
+    if (activeEntries.length === 0) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+      return;
+    }
+
+    banner.classList.remove('hidden');
+    banner.innerHTML = activeEntries
+      .map(
+        (t) => `
+        <div class="active-timer-row">
+          <div class="active-timer-info">
+            <span class="live-pulse-dot" aria-hidden="true"></span>
+            <div>
+              <div class="active-timer-title">${escapeHtml(t.title)}${t.by ? ` · ${escapeHtml(t.by)}` : ''}</div>
+              <div class="active-timer-clock num" data-live-clock-start="${escapeHtml(t.startedAt)}">${formatElapsedTimer(
+          t.startedAt
+        )}</div>
+            </div>
+          </div>
+          <div class="active-timer-actions">
+            <button type="button" class="btn btn-primary btn-xs" data-stop-timer="${t.kind}">${escapeHtml(t.stopLabel)}</button>
+            <button type="button" class="btn btn-ghost btn-xs" data-cancel-timer="${t.kind}">Cancelar</button>
+          </div>
+        </div>`
+      )
+      .join('');
+  }
+
+  function updateLiveTimerClocks() {
+    document.querySelectorAll('[data-live-clock-start]').forEach((el) => {
+      el.textContent = formatElapsedTimer(el.dataset.liveClockStart);
+    });
+  }
+
+  async function startLiveTimer(kind, extra = {}) {
+    if (!state.data || !state.user) return;
+    const timers = { ...getActiveTimers() };
+    if (timers[kind]?.startedAt) {
+      // Si ya está corriendo el mismo cronómetro, ofrecer detener o cambiar de lado
+      if (kind === 'feeding' && extra.side && timers.feeding.side !== extra.side) {
+        await stopAndSaveLiveTimer('feeding');
+      } else {
+        showToast('Ese cronómetro ya está en marcha arriba');
+        return;
+      }
+    }
+    const freshTimers = { ...getActiveTimers() };
+    freshTimers[kind] = {
+      startedAt: new Date().toISOString(),
+      by: state.user.name,
+      ...extra,
+    };
+    state.data.settings.activeTimers = freshTimers;
+    renderLiveTimers();
+    renderWakeWindowCard();
+
+    try {
+      await updateBabyProfileAndTimers({ activeTimers: freshTimers });
+      const msg =
+        kind === 'sleep'
+          ? 'Cronómetro de sueño iniciado'
+          : kind === 'tummy'
+          ? 'Cronómetro boca abajo iniciado'
+          : `Lactancia (${extra.side === 'right' ? 'pecho derecho' : 'pecho izquierdo'}) iniciada`;
+      showToast(msg);
+    } catch (err) {
+      showToast(err.message);
+      await refreshFromCloud(true);
+    }
+  }
+
+  async function stopAndSaveLiveTimer(kind) {
+    if (!state.data || !state.user) return;
+    const timers = { ...getActiveTimers() };
+    const active = timers[kind];
+    if (!active?.startedAt) return;
+
+    const startObj = new Date(active.startedAt);
+    const endObj = new Date();
+    const diffMin = Math.max(1, Math.round((endObj.getTime() - startObj.getTime()) / 60000));
+    delete timers[kind];
+
+    try {
+      if (kind === 'sleep') {
+        await insertLog(
+          {
+            type: 'sleep',
+            timestamp: startObj.toISOString(),
+            sleepEndAt: endObj.toISOString(),
+            sleepMinutes: diffMin,
+            sleepQuality: 'tranquilo',
+            note: 'Registrado con cronómetro en vivo',
+            caregiver: state.user.name,
+          },
+          state.user.id
+        );
+        await updateBabyProfileAndTimers({ activeTimers: timers });
+        await refreshFromCloud(true);
+        showToast(`Sueño guardado: ${formatSleepDuration(diffMin)}`);
+      } else if (kind === 'feeding') {
+        const side = active.side === 'right' ? 'right' : 'left';
+        const sideLabel = side === 'right' ? 'Pecho der.' : 'Pecho izq.';
+        await insertLog(
+          {
+            type: 'feeding',
+            subType: 'pecho',
+            breastSide: side,
+            durationMinutes: diffMin,
+            amount: `${diffMin} min (${sideLabel})`,
+            burp: 'pending',
+            gas: 'pending',
+            timestamp: startObj.toISOString(),
+            note: '',
+            caregiver: state.user.name,
+          },
+          state.user.id
+        );
+        await updateBabyProfileAndTimers({ activeTimers: timers, lastBreastSide: side });
+        await refreshFromCloud(true);
+        showToast(`Lactancia guardada: ${diffMin} min (${sideLabel})`);
+      } else if (kind === 'tummy') {
+        await insertLog(
+          {
+            type: 'tummy',
+            durationMinutes: diffMin,
+            timestamp: startObj.toISOString(),
+            note: '',
+            caregiver: state.user.name,
+          },
+          state.user.id
+        );
+        await updateBabyProfileAndTimers({ activeTimers: timers });
+        await refreshFromCloud(true);
+        showToast(`Boca abajo guardado: ${diffMin} min`);
+      }
+    } catch (err) {
+      showToast(err.message || 'No se pudo guardar el cronómetro');
+      await refreshFromCloud(true);
+    }
+  }
+
+  async function cancelLiveTimer(kind) {
+    if (!state.data) return;
+    const timers = { ...getActiveTimers() };
+    if (!timers[kind]) return;
+    delete timers[kind];
+    state.data.settings.activeTimers = timers;
+    renderLiveTimers();
+    renderWakeWindowCard();
+    try {
+      await updateBabyProfileAndTimers({ activeTimers: timers });
+      showToast('Cronómetro cancelado');
+    } catch (err) {
+      showToast(err.message);
+      await refreshFromCloud(true);
+    }
+  }
+
+  function renderWakeWindowCard() {
+    const card = $('wake-window-card');
+    if (!card || !state.data) return;
+    const timers = getActiveTimers();
+    const age = computeBabyAge(state.data.settings.babyBirthDate);
+    const ww = getRecommendedWakeWindow(age?.days ?? null);
+
+    if (timers.sleep?.startedAt) {
+      card.className = 'wake-window-card sleeping';
+      card.innerHTML = `
+        <div class="wake-window-copy">
+          <strong>Elian está durmiendo ahora</strong>
+          <span class="num">Inicio: ${formatTime(timers.sleep.startedAt)} · Ventana recomendada para su edad: ${escapeHtml(ww.label)}</span>
+        </div>
+        <button type="button" class="btn btn-primary btn-xs" data-stop-timer="sleep">Despertó</button>
+      `;
+      return;
+    }
+
+    const lastSleep = state.data.logs
+      .filter((l) => l.type === 'sleep')
+      .map((l) => {
+        const endMs = l.sleepEndAt
+          ? new Date(l.sleepEndAt).getTime()
+          : new Date(l.timestamp).getTime() + Number(l.sleepMinutes || 0) * 60000;
+        return { log: l, endMs };
+      })
+      .filter((x) => !Number.isNaN(x.endMs) && x.endMs <= Date.now())
+      .sort((a, b) => b.endMs - a.endMs)[0];
+
+    if (!lastSleep) {
+      card.classList.add('hidden');
+      return;
+    }
+
+    const awakeMin = Math.max(0, Math.round((Date.now() - lastSleep.endMs) / 60000));
+    if (awakeMin > 720) {
+      card.classList.add('hidden');
+      return;
+    }
+
+    const remainingToMin = ww.min - awakeMin;
+    const isReady = awakeMin >= ww.min;
+    const suggestedNapTime = formatTime(new Date(lastSleep.endMs + Math.round((ww.min + ww.max) / 2) * 60000));
+
+    card.className = `wake-window-card ${isReady ? 'ready' : ''}`;
+    card.innerHTML = `
+      <div class="wake-window-copy">
+        <strong>${
+          isReady
+            ? `Ventana de vigilia cumplida (${formatSleepDuration(awakeMin)} despierto)`
+            : `Despierto hace ${formatSleepDuration(awakeMin)} · Próxima siesta ~${suggestedNapTime}`
+        }</strong>
+        <span>${
+          isReady
+            ? `Momento ideal para dormir (rango ${escapeHtml(ww.label)})`
+            : `Faltan aprox. ${formatSleepDuration(remainingToMin)} · Rango edad: ${escapeHtml(ww.label)}`
+        }</span>
+      </div>
+      <button type="button" class="btn ${isReady ? 'btn-primary' : 'btn-secondary'} btn-xs" data-quick-start-sleep="true">Dormir</button>
+    `;
+  }
+
+  // ==========================================================================
+  // Subvista Plan -> Salud, Crecimiento e Hitos (Sprout Baby + Glow Baby)
+  // ==========================================================================
+  function tempSeverity(tempC) {
+    const t = Number(tempC);
+    if (!Number.isFinite(t)) return null;
+    if (t >= 38.0) return { cls: 'fever', label: 'Fiebre ⚠️' };
+    if (t >= 37.5) return { cls: 'mild', label: 'Febrícula' };
+    return { cls: 'normal', label: 'Normal' };
+  }
+
+  function renderPlanHealthView() {
+    if (!state.data) return;
+
+    // 1. Crecimiento
+    const growth = state.data.growth || [];
+    const kpiEl = $('growth-kpi-strip');
+    const listEl = $('growth-history-list');
+    const latestMeta = $('growth-latest-meta');
+
+    const latestWeight = growth.find((g) => g.weightKg != null);
+    const prevWeight = growth.filter((g) => g.weightKg != null)[1] || null;
+    const latestHeight = growth.find((g) => g.heightCm != null);
+    const prevHeight = growth.filter((g) => g.heightCm != null)[1] || null;
+    const latestHead = growth.find((g) => g.headCm != null);
+    const prevHead = growth.filter((g) => g.headCm != null)[1] || null;
+
+    if (latestMeta) {
+      latestMeta.textContent =
+        growth.length > 0
+          ? `Último control: ${formatShortDate(growth[0].measuredAt)}`
+          : 'Registra controles de pediatra (peso, talla, cabeza)';
+    }
+
+    if (kpiEl) {
+      const wDelta =
+        latestWeight && prevWeight
+          ? Math.round((latestWeight.weightKg - prevWeight.weightKg) * 1000)
+          : null;
+      const hDelta =
+        latestHeight && prevHeight
+          ? Number((latestHeight.heightCm - prevHeight.heightCm).toFixed(1))
+          : null;
+      const cDelta =
+        latestHead && prevHead
+          ? Number((latestHead.headCm - prevHead.headCm).toFixed(1))
+          : null;
+
+      kpiEl.innerHTML = `
+        <div class="growth-kpi-box">
+          <div class="kpi-label">Peso</div>
+          <div class="kpi-value num">${latestWeight ? `${latestWeight.weightKg.toFixed(2)} kg` : '—'}</div>
+          <div class="growth-delta num">${
+            wDelta != null ? `${wDelta >= 0 ? '+' : ''}${wDelta} g` : latestWeight ? 'Primer dato' : 'Sin dato'
+          }</div>
+        </div>
+        <div class="growth-kpi-box">
+          <div class="kpi-label">Talla</div>
+          <div class="kpi-value num">${latestHeight ? `${latestHeight.heightCm.toFixed(1)} cm` : '—'}</div>
+          <div class="growth-delta num">${
+            hDelta != null ? `${hDelta >= 0 ? '+' : ''}${hDelta} cm` : latestHeight ? 'Primer dato' : 'Sin dato'
+          }</div>
+        </div>
+        <div class="growth-kpi-box">
+          <div class="kpi-label">Cabeza</div>
+          <div class="kpi-value num">${latestHead ? `${latestHead.headCm.toFixed(1)} cm` : '—'}</div>
+          <div class="growth-delta num">${
+            cDelta != null ? `${cDelta >= 0 ? '+' : ''}${cDelta} cm` : latestHead ? 'Primer dato' : 'Sin dato'
+          }</div>
+        </div>
+      `;
+    }
+
+    if (listEl) {
+      if (growth.length === 0) {
+        listEl.innerHTML = `<div class="empty-state" style="padding:14px 10px;">Sin mediciones aún. Toca <strong>+ Medición</strong> para registrar peso y talla.</div>`;
+      } else {
+        listEl.innerHTML = growth
+          .slice(0, 12)
+          .map((g) => {
+            const parts = [];
+            if (g.weightKg != null) parts.push(`Peso: ${g.weightKg.toFixed(2)} kg`);
+            if (g.heightCm != null) parts.push(`Talla: ${g.heightCm.toFixed(1)} cm`);
+            if (g.headCm != null) parts.push(`Cabeza: ${g.headCm.toFixed(1)} cm`);
+            return `
+              <div class="item-row">
+                <div class="item-row-info">
+                  <strong class="num">${escapeHtml(parts.join(' · '))}</strong>
+                  <span>${formatShortDate(g.measuredAt)} ${formatTime(g.measuredAt)} · ${escapeHtml(g.caregiver)}${
+              g.note ? ` · ${escapeHtml(g.note)}` : ''
+            }</span>
+                </div>
+                <button type="button" class="btn btn-danger-soft btn-xs" data-delete-growth="${g.id}">Eliminar</button>
+              </div>
+            `;
+          })
+          .join('');
+      }
+    }
+
+    // 2. Temperaturas y síntomas recientes
+    const healthList = $('health-recent-list');
+    if (healthList) {
+      const healthLogs = state.data.logs.filter((l) => l.type === 'health').slice(0, 10);
+      if (healthLogs.length === 0) {
+        healthList.innerHTML = `<div class="empty-state" style="padding:14px 10px;">Sin registros de temperatura o síntomas.</div>`;
+      } else {
+        healthList.innerHTML = healthLogs.map(renderLogItemHtml).join('');
+      }
+    }
+
+    // 3. Hitos de desarrollo
+    const milestones = state.data.milestones || [];
+    const achievedCount = milestones.filter((m) => m.achieved).length;
+    const pct = milestones.length > 0 ? Math.round((achievedCount / milestones.length) * 100) : 0;
+    if ($('milestones-progress-meta')) {
+      $('milestones-progress-meta').textContent = `${achievedCount} de ${milestones.length} logrados (${pct}%)`;
+    }
+    if ($('milestones-progress-fill')) {
+      $('milestones-progress-fill').style.width = `${pct}%`;
+    }
+    const msList = $('milestones-list');
+    if (msList) {
+      msList.innerHTML = milestones
+        .map(
+          (m) => `
+          <button type="button" class="milestone-row ${m.achieved ? 'achieved' : ''}" data-toggle-milestone="${m.id}">
+            <span class="milestone-check" aria-hidden="true">${m.achieved ? '✓' : ''}</span>
+            <span class="milestone-copy">
+              <strong>${escapeHtml(m.title)}</strong>
+              <span>${escapeHtml(m.ageRange)}${
+            m.achieved && m.achievedAt ? ` · Logrado ${formatShortDate(m.achievedAt + 'T12:00:00')}` : ''
+          }${m.achieved && m.caregiver ? ` (${escapeHtml(m.caregiver)})` : ''}</span>
+            </span>
+          </button>`
+        )
+        .join('');
+    }
+  }
+
+  // ==========================================================================
+  // Reporte Rápido para el Pediatra (24h / 7 días) — Baby Tracker / Sprout
+  // ==========================================================================
+  function renderPediatricReport() {
+    if (!state.data) return;
+    const days = state.reportDays === 7 ? 7 : 1;
+    const nowMs = Date.now();
+    const cutoffMs = nowMs - days * 24 * 3600 * 1000;
+    const periodLogs = state.data.logs.filter((l) => new Date(l.timestamp).getTime() >= cutoffMs);
+
+    document.querySelectorAll('[data-report-days]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.reportDays) === days);
+    });
+
+    const age = computeBabyAge(state.data.settings.babyBirthDate);
+    const feedings = periodLogs.filter((l) => l.type === 'feeding');
+    const diapers = periodLogs.filter((l) => l.type === 'diaper');
+    const pee = diapers.filter((d) => d.pee).length;
+    const poop = diapers.filter((d) => d.poop).length;
+    const sleepLogs = periodLogs.filter((l) => l.type === 'sleep');
+    const sleepMin = sleepLogs.reduce((acc, s) => acc + Number(s.sleepMinutes || 0), 0);
+    const tummyLogs = periodLogs.filter((l) => l.type === 'tummy');
+    const tummyMin = tummyLogs.reduce((acc, t) => acc + Number(t.durationMinutes || 0), 0);
+    const healthLogs = periodLogs.filter((l) => l.type === 'health');
+    const latestGrowth = (state.data.growth || [])[0] || null;
+    const activeMeds = (state.data.schedules || []).map((s) => `${s.name}${s.dosage ? ` (${s.dosage})` : ''} c/${s.intervalHours}h`);
+
+    const periodTitle = days === 1 ? 'Últimas 24 horas' : 'Últimos 7 días';
+    const avgFeed = days > 1 ? ` (prom ${(feedings.length / days).toFixed(1)}/día)` : '';
+    const avgPee = days > 1 ? ` (prom ${(pee / days).toFixed(1)}/día)` : '';
+    const avgPoop = days > 1 ? ` (prom ${(poop / days).toFixed(1)}/día)` : '';
+    const avgSleep = days > 1 ? ` · Prom ${formatSleepDuration(Math.round(sleepMin / days))}/día` : '';
+
+    const growthTxt = latestGrowth
+      ? [
+          latestGrowth.weightKg != null ? `Peso: ${latestGrowth.weightKg.toFixed(2)} kg` : '',
+          latestGrowth.heightCm != null ? `Talla: ${latestGrowth.heightCm.toFixed(1)} cm` : '',
+          latestGrowth.headCm != null ? `Cabeza: ${latestGrowth.headCm.toFixed(1)} cm` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ') + ` (${formatShortDate(latestGrowth.measuredAt)})`
+      : 'Sin mediciones registradas aún.';
+
+    const healthTxt =
+      healthLogs.length > 0
+        ? healthLogs
+            .slice(0, 5)
+            .map((h) => {
+              const tPart = h.temperatureC != null ? `${h.temperatureC.toFixed(1)} °C` : 'Sin temp.';
+              const sPart = h.symptoms?.length ? ` · ${h.symptoms.join(', ')}` : '';
+              return `• ${formatShortDate(h.timestamp)} ${formatTime(h.timestamp)}: ${tPart}${sPart}${
+                h.note ? ` (${h.note})` : ''
+              }`;
+            })
+            .join('\n')
+        : 'Sin fiebre ni síntomas registrados en este período.';
+
+    const medsTxt = activeMeds.length > 0 ? activeMeds.join('\n• ') : 'Sin indicaciones activas.';
+
+    const cardsEl = $('pediatric-report-cards');
+    if (cardsEl) {
+      cardsEl.innerHTML = `
+        <div class="report-block">
+          <h4>Paciente · ${escapeHtml(periodTitle)}</h4>
+          <p><strong>${BABY_PROFILE.name}</strong>${age ? ` · Edad: ${escapeHtml(age.detailLabel)}` : ''}\nÚltimo crecimiento: ${escapeHtml(growthTxt)}</p>
+        </div>
+        <div class="report-block">
+          <h4>Alimentación y Pañales</h4>
+          <p>🍼 Tomas: <strong>${feedings.length}</strong>${escapeHtml(avgFeed)}\n💧 Pipí: <strong>${pee}</strong>${escapeHtml(avgPee)} · 💩 Caca: <strong>${poop}</strong>${escapeHtml(avgPoop)}</p>
+        </div>
+        <div class="report-block">
+          <h4>Sueño y Estimulación</h4>
+          <p>😴 Sueño total: <strong>${formatSleepDuration(sleepMin)}</strong> (${sleepLogs.length} bloques)${escapeHtml(avgSleep)}\n👶 Boca abajo (Tummy time): <strong>${tummyMin} min</strong> (${tummyLogs.length} sesiones)</p>
+        </div>
+        <div class="report-block">
+          <h4>Temperatura, Síntomas e Indicaciones</h4>
+          <p>${escapeHtml(healthTxt)}\n\n💊 Indicaciones: ${activeMeds.length > 0 ? `\n• ${escapeHtml(medsTxt)}` : escapeHtml(medsTxt)}</p>
+        </div>
+      `;
+    }
+
+    state.lastReportText = [
+      `📋 Resumen Pediatra — ${BABY_PROFILE.name} (${periodTitle})`,
+      age ? `Edad: ${age.detailLabel}` : null,
+      `📏 Crecimiento: ${growthTxt}`,
+      `🍼 Alimentación: ${feedings.length} tomas${avgFeed}`,
+      `🧷 Pañales: ${pee} pipí${avgPee} · ${poop} caca${avgPoop}`,
+      `😴 Sueño: ${formatSleepDuration(sleepMin)} (${sleepLogs.length} bloques)${avgSleep}`,
+      `👶 Boca abajo: ${tummyMin} min (${tummyLogs.length} sesiones)`,
+      `🌡️ Salud:\n${healthTxt}`,
+      `💊 Indicaciones: ${activeMeds.length > 0 ? activeMeds.join(', ') : 'Ninguna'}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  function openPediatricReportModal() {
+    renderPediatricReport();
+    $('pediatric-report-backdrop')?.classList.remove('hidden');
+  }
+
+  function closePediatricReportModal() {
+    $('pediatric-report-backdrop')?.classList.add('hidden');
   }
 
   function renderSharedNotes() {
@@ -1281,7 +2085,18 @@
 
     if (log.type === 'feeding') {
       const label = FEED_LABELS[log.subType] || '🍼 Alimentación';
-      title = `${label}${log.amount ? ` · ${escapeHtml(log.amount)}` : ''}`;
+      const sideText =
+        log.breastSide === 'left'
+          ? ' · Pecho izq.'
+          : log.breastSide === 'right'
+          ? ' · Pecho der.'
+          : log.breastSide === 'both'
+          ? ' · Ambos pechos'
+          : '';
+      const amtAlreadyHasSide = log.amount && /izq|der|pecho/i.test(log.amount);
+      title = `${label}${log.amount ? ` · ${escapeHtml(log.amount)}` : ''}${
+        sideText && !amtAlreadyHasSide ? sideText : ''
+      }`;
 
       const burpClass = log.burp === 'yes' ? 'yes' : log.burp === 'no' ? 'no' : 'pending';
       const gasClass = log.gas === 'yes' ? 'yes' : log.gas === 'no' ? 'no' : 'pending';
@@ -1314,6 +2129,18 @@
       if (log.burp && log.gas) title = '💨 Chanchos y peos';
       else if (log.burp) title = '💨 Chanchos (eructos)';
       else title = '💨 Peos (gases)';
+    } else if (log.type === 'tummy') {
+      title = `👶 Boca abajo · ${log.durationMinutes || 5} min`;
+    } else if (log.type === 'health') {
+      const sev = log.temperatureC != null ? tempSeverity(log.temperatureC) : null;
+      const tempHtml =
+        log.temperatureC != null
+          ? `🌡️ ${log.temperatureC.toFixed(1)} °C <span class="temp-badge ${sev.cls}">${sev.label}</span>`
+          : '🩺 Registro de salud';
+      title = tempHtml;
+      if (Array.isArray(log.symptoms) && log.symptoms.length > 0) {
+        extraMeta = ` · ${escapeHtml(log.symptoms.join(', '))}`;
+      }
     } else if (log.type === 'routine') {
       title = log.routineType === 'bath' ? '🛁 Baño diario' : '🧼 Aseo diario';
     } else if (log.type === 'dose') {
@@ -1625,6 +2452,15 @@
       poopDetail: editLog?.poopDetail || 'Normal',
       gasMode: initialGasMode,
       sleepQuality: editLog?.sleepQuality || 'tranquilo',
+      breastSide:
+        editLog?.breastSide ||
+        (state.data?.settings?.lastBreastSide === 'left'
+          ? 'right'
+          : state.data?.settings?.lastBreastSide === 'right'
+          ? 'left'
+          : ''),
+      healthSymptoms: Array.isArray(editLog?.symptoms) ? editLog.symptoms.slice() : [],
+      tummyMinutes: editLog?.durationMinutes || 10,
       mediaCategory: options.mediaCategory || 'recuerdo',
       selectedMediaItems: [],
     };
@@ -1649,6 +2485,15 @@
               </button>`
               )
               .join('')}
+          </div>
+        </div>
+
+        <div id="breast-side-wrap" class="field ${state.modalContext.subType === 'pecho' ? '' : 'hidden'}">
+          <label>Lado del pecho</label>
+          <div class="chip-group" id="modal-breast-side-chips">
+            <button type="button" class="chip ${state.modalContext.breastSide === 'left' ? 'selected' : ''}" data-breast-side="left">Izquierdo</button>
+            <button type="button" class="chip ${state.modalContext.breastSide === 'right' ? 'selected' : ''}" data-breast-side="right">Derecho</button>
+            <button type="button" class="chip ${state.modalContext.breastSide === 'both' ? 'selected' : ''}" data-breast-side="both">Ambos</button>
           </div>
         </div>
 
@@ -1857,6 +2702,88 @@
           <input id="modal-note" class="input" type="text" placeholder="Ej. Sonriendo después del baño" />
         </div>
       `;
+    } else if (kind === 'health') {
+      titleEl.textContent = isEdit ? '🌡️ Editar temperatura / salud' : '🌡️ Registrar temperatura o síntoma';
+      bodyEl.innerHTML = `
+        <div class="field">
+          <label for="modal-temp-c">Temperatura en °C (opcional)</label>
+          <input id="modal-temp-c" class="input num" type="number" step="0.1" min="34" max="42" value="${
+            editLog?.temperatureC != null ? editLog.temperatureC : ''
+          }" placeholder="Ej. 36.8" />
+          <div class="chip-group" id="modal-temp-presets" style="margin-top:8px;">
+            ${['36.5', '37.0', '37.5', '38.0', '38.5']
+              .map((t) => `<button type="button" class="chip" data-temp-preset="${t}">${t} °C</button>`)
+              .join('')}
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Síntomas observados (puedes marcar varios)</label>
+          <div class="chip-group" id="modal-health-symptoms">
+            ${HEALTH_SYMPTOM_OPTIONS.map(
+              (sym) =>
+                `<button type="button" class="chip ${
+                  state.modalContext.healthSymptoms.includes(sym) ? 'selected' : ''
+                }" data-symptom-opt="${escapeHtml(sym)}">${escapeHtml(sym)}</button>`
+            ).join('')}
+          </div>
+        </div>
+
+        ${timeFieldHtml(nowParts.date, nowParts.time)}
+
+        <div class="field">
+          <label for="modal-note">Observación o indicación médica (opcional)</label>
+          <input id="modal-note" class="input" type="text" value="${escapeHtml(editLog?.note || '')}" placeholder="Ej. Se tomó axilar, luego bajó con pañito" />
+        </div>
+        ${mediaPickerHtml(false)}
+      `;
+    } else if (kind === 'growth') {
+      titleEl.textContent = '📏 Registrar peso y talla';
+      bodyEl.innerHTML = `
+        <div class="field-row">
+          <div class="field">
+            <label for="modal-growth-weight">Peso (kg)</label>
+            <input id="modal-growth-weight" class="input num" type="number" step="0.01" min="0.5" max="30" placeholder="Ej. 4.35" />
+          </div>
+          <div class="field">
+            <label for="modal-growth-height">Talla (cm)</label>
+            <input id="modal-growth-height" class="input num" type="number" step="0.1" min="25" max="130" placeholder="Ej. 54.5" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="modal-growth-head">Perímetro cefálico (cm, opcional)</label>
+          <input id="modal-growth-head" class="input num" type="number" step="0.1" min="20" max="65" placeholder="Ej. 37.2" />
+        </div>
+        ${timeFieldHtml(nowParts.date, nowParts.time, 'Fecha del control')}
+        <div class="field">
+          <label for="modal-note">Nota del control (opcional)</label>
+          <input id="modal-note" class="input" type="text" placeholder="Ej. Control sano mes 1, todo excelente" />
+        </div>
+      `;
+    } else if (kind === 'tummy') {
+      titleEl.textContent = isEdit ? '👶 Editar boca abajo' : '👶 Tiempo boca abajo (Tummy time)';
+      bodyEl.innerHTML = `
+        <div class="field">
+          <label for="modal-tummy-mins">Duración (minutos)</label>
+          <input id="modal-tummy-mins" class="input num" type="number" min="1" max="120" value="${state.modalContext.tummyMinutes}" required />
+          <div class="chip-group" id="modal-tummy-presets" style="margin-top:8px;">
+            ${[3, 5, 10, 15, 20]
+              .map(
+                (m) =>
+                  `<button type="button" class="chip ${
+                    state.modalContext.tummyMinutes === m ? 'selected' : ''
+                  }" data-tummy-mins="${m}">${m} min</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+        ${timeFieldHtml(nowParts.date, nowParts.time)}
+        <div class="field">
+          <label for="modal-note">Nota opcional</label>
+          <input id="modal-note" class="input" type="text" value="${escapeHtml(editLog?.note || '')}" placeholder="Ej. Levantó muy bien la cabecita" />
+        </div>
+        ${mediaPickerHtml(false)}
+      `;
     } else if (kind === 'edit-shared-note') {
       const note = (state.data?.notes || []).find((n) => n.id === options.noteId);
       if (!note) return;
@@ -1988,10 +2915,12 @@
         }
       } else if (ctx.kind === 'feeding') {
         const amount = $('modal-amount').value.trim();
+        const breastSide = ctx.subType === 'pecho' && ctx.breastSide ? ctx.breastSide : null;
         let targetId = ctx.editLogId;
         if (targetId) {
           await updateLog(targetId, {
             subType: ctx.subType,
+            breastSide,
             amount,
             burp: ctx.burp,
             gas: ctx.gas,
@@ -2003,6 +2932,7 @@
             {
               type: 'feeding',
               subType: ctx.subType,
+              breastSide,
               amount,
               burp: ctx.burp,
               gas: ctx.gas,
@@ -2013,6 +2943,9 @@
             state.user.id
           );
           targetId = created.id;
+        }
+        if (breastSide === 'left' || breastSide === 'right') {
+          await updateBabyProfileAndTimers({ lastBreastSide: breastSide }).catch(() => {});
         }
         if (mediaItems.length > 0) {
           submitBtn.textContent = 'Subiendo archivos...';
@@ -2032,6 +2965,102 @@
             ? `Alimentación y ${mediaItems.length} archivo(s) guardados`
             : 'Alimentación registrada'
         );
+      } else if (ctx.kind === 'health') {
+        const rawTemp = $('modal-temp-c')?.value;
+        const tempVal = rawTemp !== '' && rawTemp != null ? Number(rawTemp) : null;
+        const symptoms = Array.isArray(ctx.healthSymptoms) ? ctx.healthSymptoms : [];
+        if (tempVal == null && symptoms.length === 0 && !note) {
+          showToast('Ingresa una temperatura, síntoma o nota');
+          return;
+        }
+        let targetId = ctx.editLogId;
+        if (targetId) {
+          await updateLog(targetId, {
+            temperatureC: tempVal,
+            symptoms,
+            timestamp,
+            note,
+          });
+        } else {
+          const created = await insertLog(
+            {
+              type: 'health',
+              temperatureC: tempVal,
+              symptoms,
+              timestamp,
+              note,
+              caregiver: state.user.name,
+            },
+            state.user.id
+          );
+          targetId = created.id;
+        }
+        if (mediaItems.length > 0) {
+          submitBtn.textContent = 'Subiendo archivos...';
+          await uploadSelectedMediaBatch(mediaItems, {
+            category: 'recuerdo',
+            caption: note || (tempVal != null ? `Temperatura ${tempVal.toFixed(1)} °C` : 'Registro de salud'),
+            logId: targetId,
+            takenAt: timestamp,
+          });
+        }
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast(tempVal != null && tempVal >= 38 ? `⚠️ Fiebre registrada (${tempVal.toFixed(1)} °C)` : 'Registro de salud guardado');
+      } else if (ctx.kind === 'growth') {
+        const weightKg = $('modal-growth-weight')?.value;
+        const heightCm = $('modal-growth-height')?.value;
+        const headCm = $('modal-growth-head')?.value;
+        if (!weightKg && !heightCm && !headCm) {
+          showToast('Ingresa al menos peso, talla o perímetro cefálico');
+          return;
+        }
+        await insertGrowthRecord({
+          measuredAt: timestamp,
+          weightKg,
+          heightCm,
+          headCm,
+          note,
+          caregiver: state.user.name,
+          userId: state.user.id,
+        });
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast('Medición de crecimiento guardada');
+      } else if (ctx.kind === 'tummy') {
+        const mins = Math.max(1, Math.round(Number($('modal-tummy-mins')?.value || 5)));
+        let targetId = ctx.editLogId;
+        if (targetId) {
+          await updateLog(targetId, {
+            durationMinutes: mins,
+            timestamp,
+            note,
+          });
+        } else {
+          const created = await insertLog(
+            {
+              type: 'tummy',
+              durationMinutes: mins,
+              timestamp,
+              note,
+              caregiver: state.user.name,
+            },
+            state.user.id
+          );
+          targetId = created.id;
+        }
+        if (mediaItems.length > 0) {
+          submitBtn.textContent = 'Subiendo archivos...';
+          await uploadSelectedMediaBatch(mediaItems, {
+            category: 'recuerdo',
+            caption: note || `Boca abajo · ${mins} min`,
+            logId: targetId,
+            takenAt: timestamp,
+          });
+        }
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast(`Boca abajo guardado (${mins} min)`);
       } else if (ctx.kind === 'diaper') {
         const pee = ctx.diaperMode === 'pee' || ctx.diaperMode === 'both';
         const poop = ctx.diaperMode === 'poop' || ctx.diaperMode === 'both';
@@ -2888,6 +3917,17 @@
   function syncSettingsForms() {
     if (!state.data) return;
     renderAllOffsetPickers();
+    const bdInput = $('baby-birth-date');
+    if (bdInput) {
+      bdInput.value = state.data.settings.babyBirthDate || '';
+    }
+    const ageMeta = $('baby-age-detail-meta');
+    if (ageMeta) {
+      const age = computeBabyAge(state.data.settings.babyBirthDate);
+      ageMeta.textContent = age
+        ? `Edad actual: ${age.detailLabel}`
+        : 'Agrega la fecha de nacimiento para calcular edad y ventana de sueño';
+    }
   }
 
   function renderAdminUsers() {
@@ -2994,6 +4034,62 @@
     });
     $('btn-cancel-note-form')?.addEventListener('click', () => setNoteFormOpen(false));
 
+    // Cronómetros en vivo compartidos
+    $('btn-timer-sleep')?.addEventListener('click', () => startLiveTimer('sleep'));
+    $('btn-timer-feed-left')?.addEventListener('click', () => startLiveTimer('feeding', { side: 'left' }));
+    $('btn-timer-feed-right')?.addEventListener('click', () => startLiveTimer('feeding', { side: 'right' }));
+    $('btn-timer-tummy')?.addEventListener('click', () => startLiveTimer('tummy'));
+
+    // Botones rápidos de Salud y Crecimiento dentro de Plan -> Salud e Hitos
+    $('btn-add-growth')?.addEventListener('click', () => openLogModal('growth'));
+    $('btn-add-health-log')?.addEventListener('click', () => openLogModal('health'));
+
+    // Perfil del bebé (fecha de nacimiento)
+    $('baby-profile-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const dateVal = $('baby-birth-date')?.value || null;
+      try {
+        await updateBabyProfileAndTimers({ babyBirthDate: dateVal });
+        await refreshFromCloud(true);
+        showToast(dateVal ? 'Fecha de nacimiento guardada' : 'Fecha limpiada');
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    // Reporte rápido para el Pediatra
+    $('btn-pediatric-report')?.addEventListener('click', openPediatricReportModal);
+    $('close-pediatric-report')?.addEventListener('click', closePediatricReportModal);
+    $('btn-close-report-bottom')?.addEventListener('click', closePediatricReportModal);
+    $('pediatric-report-backdrop')?.addEventListener('click', (e) => {
+      if (e.target.id === 'pediatric-report-backdrop') closePediatricReportModal();
+    });
+    document.querySelectorAll('[data-report-days]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.reportDays = Number(btn.dataset.reportDays) === 7 ? 7 : 1;
+        renderPediatricReport();
+      });
+    });
+    $('btn-copy-pediatric-report')?.addEventListener('click', async () => {
+      const text = state.lastReportText || '';
+      if (!text) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+        showToast('Resumen copiado — listo para pegar en WhatsApp');
+      } catch {
+        showToast('No se pudo copiar automáticamente');
+      }
+    });
+
     $('btn-migrate-legacy').addEventListener('click', async () => {
       const legacy = detectLegacyLocalData();
       if (!legacy) {
@@ -3090,6 +4186,50 @@
         $('modal-feed-chips')
           .querySelectorAll('.chip')
           .forEach((c) => c.classList.toggle('selected', c === feedChip));
+        $('breast-side-wrap')?.classList.toggle('hidden', state.modalContext.subType !== 'pecho');
+        return;
+      }
+
+      const breastChip = e.target.closest('[data-breast-side]');
+      if (breastChip) {
+        state.modalContext.breastSide = breastChip.dataset.breastSide;
+        $('modal-breast-side-chips')
+          ?.querySelectorAll('.chip')
+          .forEach((c) => c.classList.toggle('selected', c === breastChip));
+        return;
+      }
+
+      const tempPreset = e.target.closest('[data-temp-preset]');
+      if (tempPreset) {
+        const inp = $('modal-temp-c');
+        if (inp) inp.value = tempPreset.dataset.tempPreset;
+        $('modal-temp-presets')
+          ?.querySelectorAll('.chip')
+          .forEach((c) => c.classList.toggle('selected', c === tempPreset));
+        return;
+      }
+
+      const symChip = e.target.closest('[data-symptom-opt]');
+      if (symChip) {
+        const sym = symChip.dataset.symptomOpt;
+        const list = state.modalContext.healthSymptoms || [];
+        const idx = list.indexOf(sym);
+        if (idx >= 0) list.splice(idx, 1);
+        else list.push(sym);
+        state.modalContext.healthSymptoms = list;
+        symChip.classList.toggle('selected', idx < 0);
+        return;
+      }
+
+      const tummyPreset = e.target.closest('[data-tummy-mins]');
+      if (tummyPreset) {
+        const mins = Number(tummyPreset.dataset.tummyMins);
+        state.modalContext.tummyMinutes = mins;
+        const inp = $('modal-tummy-mins');
+        if (inp) inp.value = mins;
+        $('modal-tummy-presets')
+          ?.querySelectorAll('.chip')
+          .forEach((c) => c.classList.toggle('selected', c === tummyPreset));
         return;
       }
 
@@ -3276,6 +4416,58 @@
 
     // Delegación global de clics
     document.addEventListener('click', async (e) => {
+      const stopTimerBtn = e.target.closest('[data-stop-timer]');
+      if (stopTimerBtn) {
+        await stopAndSaveLiveTimer(stopTimerBtn.dataset.stopTimer);
+        return;
+      }
+
+      const cancelTimerBtn = e.target.closest('[data-cancel-timer]');
+      if (cancelTimerBtn) {
+        await cancelLiveTimer(cancelTimerBtn.dataset.cancelTimer);
+        return;
+      }
+
+      const quickSleepBtn = e.target.closest('[data-quick-start-sleep]');
+      if (quickSleepBtn) {
+        await startLiveTimer('sleep');
+        return;
+      }
+
+      const delGrowthBtn = e.target.closest('[data-delete-growth]');
+      if (delGrowthBtn) {
+        if (confirm('¿Eliminar esta medición de crecimiento?')) {
+          try {
+            await deleteGrowthRecord(delGrowthBtn.dataset.deleteGrowth);
+            await refreshFromCloud(true);
+            showToast('Medición eliminada');
+          } catch (err) {
+            showToast(err.message);
+          }
+        }
+        return;
+      }
+
+      const milestoneBtn = e.target.closest('[data-toggle-milestone]');
+      if (milestoneBtn) {
+        const ms = (state.data?.milestones || []).find((m) => m.id === milestoneBtn.dataset.toggleMilestone);
+        if (ms) {
+          try {
+            const nextAchieved = !ms.achieved;
+            await updateMilestone(ms.id, {
+              achieved: nextAchieved,
+              achievedAt: nextAchieved ? getDateKey(new Date()) : null,
+              caregiverName: state.user.name,
+            });
+            await refreshFromCloud(true);
+            showToast(nextAchieved ? `🎉 Hito logrado: ${ms.title}` : 'Hito desmarcado');
+          } catch (err) {
+            showToast(err.message);
+          }
+        }
+        return;
+      }
+
       const noteDoneBtn = e.target.closest('[data-note-toggle-done]');
       if (noteDoneBtn) {
         const target = (state.data?.notes || []).find((n) => n.id === noteDoneBtn.dataset.noteToggleDone);
@@ -3786,40 +4978,119 @@
       }
     });
 
-    $('btn-enable-notif').addEventListener('click', async () => {
+    $('btn-enable-notif').addEventListener('click', () => {
       if (isIOSDevice() && !isStandalonePwa()) {
-        showToast('En iPhone primero agrega Elian a la pantalla de inicio desde Safari');
+        showToast('Primero agrega Elian a la pantalla de inicio desde Safari y ábrela desde ese ícono');
         renderNotificationStatus();
         return;
       }
       if (!('Notification' in window)) {
-        showToast('Este navegador no soporta notificaciones');
+        showToast('Este navegador no soporta notificaciones (en iPhone requiere iOS 16.4+)');
         return;
       }
-      await registerServiceWorker();
-      const perm = await Notification.requestPermission();
-      renderNotificationStatus();
-      if (perm === 'granted') {
-        await syncAuthToServiceWorker();
-        await deliverDeviceNotification(
-          'Elian',
-          'Notificaciones activadas: avisos permanentes desde 15 min antes y atrasados hasta marcar listo.',
-          'elian-welcome'
-        );
-        renderLiveAlerts();
-        showToast('Notificaciones activadas');
-      } else {
-        showToast('Permiso de notificaciones denegado');
-      }
+
+      // CRÍTICO PARA iPHONE (iOS Safari/WebKit):
+      // Notification.requestPermission() DEBE llamarse síncronamente como PRIMERA acción del toque,
+      // SIN ningún 'await' previo, o iOS invalida el gesto del usuario y bloquea el permiso.
+      const btn = $('btn-enable-notif');
+      btn.disabled = true;
+      btn.textContent = 'Solicitando permiso...';
+
+      const permPromise =
+        Notification.permission === 'granted'
+          ? Promise.resolve('granted')
+          : Notification.requestPermission();
+
+      permPromise
+        .then(async (perm) => {
+          renderNotificationStatus();
+          if (perm !== 'granted') {
+            showToast('Permiso de notificaciones denegado');
+            return;
+          }
+          btn.textContent = 'Activando Push en segundo plano...';
+          await registerServiceWorker();
+          await syncAuthToServiceWorker();
+          try {
+            await subscribeCurrentDeviceToPush();
+            renderNotificationStatus();
+            await sendTestPush({ endpoint: state.pushStatus.endpoint, delaySeconds: 0 });
+            renderLiveAlerts();
+            showToast('Push en segundo plano activado (funciona con pantalla bloqueada)');
+          } catch (pushErr) {
+            renderNotificationStatus();
+            await deliverDeviceNotification(
+              'Elian',
+              'Notificaciones locales activadas en este dispositivo.',
+              'elian-welcome'
+            );
+            showToast(pushErr.message || 'Activado en modo local (no se pudo suscribir Push)');
+          }
+        })
+        .catch((err) => {
+          showToast(err?.message || 'No se pudieron activar las notificaciones');
+        })
+        .finally(() => {
+          btn.disabled = false;
+          renderNotificationStatus();
+        });
     });
 
     $('btn-test-notif').addEventListener('click', async () => {
-      const ok = await deliverDeviceNotification(
-        'Elian — Prueba',
-        'Las notificaciones están funcionando correctamente en este dispositivo.',
-        `elian-test-${Date.now()}`
-      );
-      showToast(ok ? 'Notificación de prueba enviada' : 'No se pudo mostrar la notificación');
+      const btn = $('btn-test-notif');
+      btn.disabled = true;
+      try {
+        if (state.pushStatus?.subscribed) {
+          await sendTestPush({ endpoint: state.pushStatus.endpoint, delaySeconds: 0 });
+          showToast('Push real enviado desde el servidor');
+        } else {
+          const ok = await deliverDeviceNotification(
+            'Elian — Prueba',
+            'Las notificaciones están funcionando en este dispositivo.',
+            `elian-test-${Date.now()}`
+          );
+          showToast(ok ? 'Notificación local enviada' : 'No se pudo mostrar la notificación');
+        }
+      } catch (err) {
+        showToast(err.message || 'No se pudo enviar la prueba push');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $('btn-test-push-delayed')?.addEventListener('click', async () => {
+      if (!state.pushStatus?.subscribed) {
+        showToast('Primero activa Push en segundo plano arriba');
+        return;
+      }
+      const btn = $('btn-test-push-delayed');
+      btn.disabled = true;
+      btn.textContent = 'Enviando en 5s...';
+      showToast('¡Bloquea la pantalla ahora! Llegará el aviso en 5 segundos');
+      try {
+        await sendTestPush({ endpoint: state.pushStatus.endpoint, delaySeconds: 5 });
+      } catch (err) {
+        showToast(err.message || 'No se pudo enviar el push diferido');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Probar en 5s (bloquea pantalla)';
+      }
+    });
+
+    $('btn-disable-push')?.addEventListener('click', async () => {
+      try {
+        const reg = state.swRegistration || (await navigator.serviceWorker?.getRegistration());
+        const sub = await reg?.pushManager?.getSubscription();
+        const endpoint = sub?.endpoint || state.pushStatus.endpoint;
+        if (sub) await sub.unsubscribe();
+        if (endpoint) await unsubscribeDevicePush(endpoint);
+        state.pushStatus.subscribed = false;
+        state.pushStatus.endpoint = '';
+        renderNotificationStatus();
+        showToast('Push desactivado en este dispositivo');
+      } catch (err) {
+        showToast(err.message || 'No se pudo desactivar');
+      }
     });
 
     $('btn-export-json').addEventListener('click', () => {

@@ -1,4 +1,4 @@
-// Service Worker de Elian — Notificaciones persistentes (<= 15 min y atrasadas) con acción directa
+// Service Worker de Elian — Web Push real (iOS PWA + Android + Desktop) y acciones directas
 const SUPABASE_URL = 'https://eusrnvgokdhmmuahzcet.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_zYyrows72Inz4KJnURnQyw_kkLVPi0m';
 const SW_AUTH_CACHE = 'elian-sw-auth-v1';
@@ -43,6 +43,64 @@ self.addEventListener('message', (event) => {
   } else if (msg.type === 'CLEAR_AUTH') {
     event.waitUntil(saveSwAuth({}));
   }
+});
+
+// ==========================================================================
+// Recepción de Web Push real desde el servidor (funciona en iPhone con app cerrada)
+// ==========================================================================
+self.addEventListener('push', (event) => {
+  let data = {};
+  if (event.data) {
+    try {
+      data = event.data.json();
+    } catch {
+      data = { title: 'Elian', body: event.data.text() };
+    }
+  }
+
+  const title = data.title || 'Elian — Recordatorio';
+  const baseOptions = {
+    body: data.body || 'Tienes un aviso pendiente para Elian.',
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    tag: data.tag || 'elian-push',
+    renotify: true,
+    data: {
+      url: data.url || './?openAlerts=1',
+      actionType: data.actionType || '',
+      scheduleId: data.scheduleId || '',
+      doseId: data.doseId || '',
+      reminderId: data.reminderId || '',
+      title,
+    },
+  };
+
+  const fullOptions = data.actionLabel
+    ? {
+        ...baseOptions,
+        actions: [{ action: 'mark-done', title: data.actionLabel }],
+      }
+    : baseOptions;
+
+  // Regla obligatoria de iOS Safari/WebKit: TODO evento 'push' DEBE mostrar una notificación visible
+  event.waitUntil(
+    (async () => {
+      try {
+        if (typeof self.navigator?.setAppBadge === 'function' && Number(data.badgeCount) > 0) {
+          await self.navigator.setAppBadge(Number(data.badgeCount));
+        }
+      } catch {
+        // ignorar si no está soportado
+      }
+
+      try {
+        await self.registration.showNotification(title, fullOptions);
+      } catch {
+        // Fallback limpio para navegadores (ej. iOS) que rechazan 'actions'
+        await self.registration.showNotification(title, baseOptions);
+      }
+    })()
+  );
 });
 
 async function completeAlertInSupabase(data) {
@@ -107,11 +165,9 @@ self.addEventListener('notificationclick', (event) => {
       (async () => {
         const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
         if (clients.length > 0) {
-          // Delegar al cliente abierto para que marque en Supabase y refresque la UI al instante
           clients[0].postMessage({ type: 'COMPLETE_ALERT_FROM_NOTIF', data });
           return;
         }
-        // Si la app estaba cerrada/en segundo plano sin ventana, actualizar directo en Supabase
         const ok = await completeAlertInSupabase(data);
         if (!ok && self.clients.openWindow) {
           const qs = new URLSearchParams({
@@ -128,7 +184,7 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
-  // Al tocar el cuerpo de la notificación (iPhone / Android): abrir o enfocar la app mostrando la alerta
+  // Al tocar la notificación en iPhone / Android: abrir o enfocar la app en la vista de alertas
   event.waitUntil(
     (async () => {
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -140,7 +196,7 @@ self.addEventListener('notificationclick', (event) => {
         }
       }
       if (self.clients.openWindow) {
-        await self.clients.openWindow('./?openAlerts=1');
+        await self.clients.openWindow(data.url || './?openAlerts=1');
       }
     })()
   );

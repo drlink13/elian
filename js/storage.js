@@ -143,6 +143,10 @@
       type: row.type,
       subType: row.sub_type || null,
       amount: row.amount || '',
+      breastSide: row.breast_side || null,
+      durationMinutes: row.duration_minutes != null ? Number(row.duration_minutes) : null,
+      temperatureC: row.temperature_c != null ? Number(row.temperature_c) : null,
+      symptoms: Array.isArray(row.symptoms) ? row.symptoms : [],
       burp: row.type === 'gas' ? Boolean(row.gas_burp) : row.burp || 'pending',
       gas: row.type === 'gas' ? Boolean(row.gas_fart) : row.gas || 'pending',
       pee: Boolean(row.pee),
@@ -161,7 +165,17 @@
   async function fetchAllSharedData() {
     const sb = getClient();
 
-    const [logsRes, routinesRes, schedsRes, dosesRes, settingsRes, photosRes, notesRes] = await Promise.all([
+    const [
+      logsRes,
+      routinesRes,
+      schedsRes,
+      dosesRes,
+      settingsRes,
+      photosRes,
+      notesRes,
+      growthRes,
+      milestonesRes,
+    ] = await Promise.all([
       sb.from('care_logs').select('*').order('occurred_at', { ascending: false }).limit(500),
       sb.from('daily_routines').select('*'),
       sb.from('care_schedules').select('*').order('created_at', { ascending: false }),
@@ -175,6 +189,8 @@
         .order('pinned', { ascending: false })
         .order('updated_at', { ascending: false })
         .limit(200),
+      sb.from('growth_records').select('*').order('measured_at', { ascending: false }).limit(100),
+      sb.from('baby_milestones').select('*').order('id', { ascending: true }),
     ]);
 
     if (logsRes.error) throw new Error(logsRes.error.message);
@@ -184,6 +200,8 @@
     if (settingsRes.error) throw new Error(settingsRes.error.message);
     if (photosRes.error) throw new Error(photosRes.error.message);
     if (notesRes.error) throw new Error(notesRes.error.message);
+    if (growthRes.error) throw new Error(growthRes.error.message);
+    if (milestonesRes.error) throw new Error(milestonesRes.error.message);
 
     const dailyRoutine = {};
     for (const r of routinesRes.data || []) {
@@ -284,6 +302,27 @@
       updatedAt: n.updated_at,
     }));
 
+    const growth = (growthRes.data || []).map((g) => ({
+      id: g.id,
+      measuredAt: g.measured_at,
+      weightKg: g.weight_kg != null ? Number(g.weight_kg) : null,
+      heightCm: g.height_cm != null ? Number(g.height_cm) : null,
+      headCm: g.head_cm != null ? Number(g.head_cm) : null,
+      note: g.note || '',
+      caregiver: g.caregiver_name || '',
+    }));
+
+    const milestones = (milestonesRes.data || []).map((m) => ({
+      id: m.id,
+      key: m.milestone_key,
+      title: m.title,
+      ageRange: m.age_range || '',
+      achieved: Boolean(m.achieved),
+      achievedAt: m.achieved_at || null,
+      note: m.note || '',
+      caregiver: m.caregiver_name || '',
+    }));
+
     const st = settingsRes.data || {};
     return {
       baby: BABY_PROFILE.name,
@@ -292,6 +331,8 @@
       schedules,
       photos,
       notes,
+      growth,
+      milestones,
       settings: {
         feedReminderEnabled: st.feed_reminder_enabled !== undefined ? Boolean(st.feed_reminder_enabled) : true,
         feedReminderLabel: st.feed_reminder_label || 'tomar leche',
@@ -299,6 +340,9 @@
         alertWindowMinutes: Number(st.alert_window_minutes || 60),
         feedNotifyOffsets: Array.isArray(st.feed_notify_offsets) ? st.feed_notify_offsets.map(Number) : [60, 30, 0],
         fixedReminders: Array.isArray(st.fixed_reminders) ? st.fixed_reminders : [],
+        babyBirthDate: st.baby_birth_date || null,
+        activeTimers: st.active_timers && typeof st.active_timers === 'object' ? st.active_timers : {},
+        lastBreastSide: st.last_breast_side || null,
       },
     };
   }
@@ -312,6 +356,10 @@
       type: entry.type,
       sub_type: entry.subType || null,
       amount: entry.amount || '',
+      breast_side: entry.breastSide || null,
+      duration_minutes: entry.durationMinutes != null ? Number(entry.durationMinutes) : null,
+      temperature_c: entry.temperatureC != null ? Number(entry.temperatureC) : null,
+      symptoms: Array.isArray(entry.symptoms) ? entry.symptoms : [],
       burp: entry.type === 'feeding' ? entry.burp || 'pending' : null,
       gas: entry.type === 'feeding' ? entry.gas || 'pending' : null,
       pee: Boolean(entry.pee),
@@ -341,6 +389,10 @@
     if (patch.note !== undefined) dbPatch.note = patch.note;
     if (patch.subType !== undefined) dbPatch.sub_type = patch.subType;
     if (patch.amount !== undefined) dbPatch.amount = patch.amount;
+    if (patch.breastSide !== undefined) dbPatch.breast_side = patch.breastSide;
+    if (patch.durationMinutes !== undefined) dbPatch.duration_minutes = patch.durationMinutes != null ? Number(patch.durationMinutes) : null;
+    if (patch.temperatureC !== undefined) dbPatch.temperature_c = patch.temperatureC != null ? Number(patch.temperatureC) : null;
+    if (patch.symptoms !== undefined) dbPatch.symptoms = Array.isArray(patch.symptoms) ? patch.symptoms : [];
     if (patch.burp !== undefined) dbPatch.burp = patch.burp;
     if (patch.gas !== undefined) dbPatch.gas = patch.gas;
     if (patch.pee !== undefined) dbPatch.pee = Boolean(patch.pee);
@@ -557,6 +609,101 @@
     if (error) throw new Error(error.message);
   }
 
+  async function updateBabyProfileAndTimers(patch) {
+    const sb = getClient();
+    const dbPatch = { updated_at: new Date().toISOString() };
+    if (patch.babyBirthDate !== undefined) dbPatch.baby_birth_date = patch.babyBirthDate || null;
+    if (patch.activeTimers !== undefined) dbPatch.active_timers = patch.activeTimers || {};
+    if (patch.lastBreastSide !== undefined) dbPatch.last_breast_side = patch.lastBreastSide || null;
+    const { error } = await sb.from('elian_settings').update(dbPatch).eq('id', 1);
+    if (error) throw new Error(error.message);
+  }
+
+  async function insertGrowthRecord({ measuredAt, weightKg, heightCm, headCm, note, caregiver, userId }) {
+    const sb = getClient();
+    const { error } = await sb.from('growth_records').insert({
+      measured_at: measuredAt || new Date().toISOString(),
+      weight_kg: weightKg != null && weightKg !== '' ? Number(weightKg) : null,
+      height_cm: heightCm != null && heightCm !== '' ? Number(heightCm) : null,
+      head_cm: headCm != null && headCm !== '' ? Number(headCm) : null,
+      note: String(note || '').trim(),
+      caregiver_name: caregiver,
+      created_by: userId || null,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async function deleteGrowthRecord(id) {
+    const sb = getClient();
+    const { error } = await sb.from('growth_records').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+
+  async function updateMilestone(id, { achieved, achievedAt, note, caregiverName }) {
+    const sb = getClient();
+    const dbPatch = {
+      achieved: Boolean(achieved),
+      achieved_at: achieved ? achievedAt || new Date().toISOString().slice(0, 10) : null,
+      caregiver_name: achieved ? caregiverName || null : null,
+      updated_at: new Date().toISOString(),
+    };
+    if (note !== undefined) dbPatch.note = String(note || '').trim();
+    const { error } = await sb.from('baby_milestones').update(dbPatch).eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+
+  // ==========================================================================
+  // Web Push real (iPhone PWA + Android + Desktop en segundo plano)
+  // ==========================================================================
+  async function invokePushAction(payload) {
+    const sb = getClient();
+    const { data: sessionData } = await sb.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) throw new Error('Sesión expirada. Vuelve a iniciar sesión.');
+
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/push-notifications`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(json.error || 'No se pudo conectar con el servicio de notificaciones push.');
+    }
+    return json;
+  }
+
+  async function getPushStatus(endpoint = '') {
+    return await invokePushAction({ action: 'status', endpoint });
+  }
+
+  async function subscribeDevicePush(subscriptionJson, platform = 'web') {
+    const endpoint = subscriptionJson?.endpoint || '';
+    const p256dh = subscriptionJson?.keys?.p256dh || '';
+    const auth = subscriptionJson?.keys?.auth || '';
+    return await invokePushAction({
+      action: 'subscribe',
+      endpoint,
+      p256dh,
+      auth,
+      platform,
+      timezoneOffsetMin: new Date().getTimezoneOffset(),
+    });
+  }
+
+  async function unsubscribeDevicePush(endpoint) {
+    return await invokePushAction({ action: 'unsubscribe', endpoint });
+  }
+
+  async function sendTestPush({ endpoint = '', delaySeconds = 0 } = {}) {
+    return await invokePushAction({ action: 'test_push', endpoint, delaySeconds });
+  }
+
   // ==========================================================================
   // Sincronización en Tiempo Real (Supabase Realtime)
   // ==========================================================================
@@ -580,6 +727,8 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'caregivers' }, trigger)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'elian_photos' }, trigger)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'shared_notes' }, trigger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'growth_records' }, trigger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_milestones' }, trigger)
       .subscribe();
 
     return () => {
@@ -1186,6 +1335,14 @@
     updateSharedNote,
     deleteSharedNote,
     updateSettings,
+    updateBabyProfileAndTimers,
+    insertGrowthRecord,
+    deleteGrowthRecord,
+    updateMilestone,
+    getPushStatus,
+    subscribeDevicePush,
+    unsubscribeDevicePush,
+    sendTestPush,
     subscribeSharedChanges,
     listCaregivers,
     createUserByAdmin,

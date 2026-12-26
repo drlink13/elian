@@ -1,10 +1,27 @@
 {
+  "id": "./",
   "name": "Elian — Bitácora de Cuidado",
   "short_name": "Elian",
-  "description": "Bitácora compartida para el cuidado diario de Elian: alimentación, pañales, chanchos, peos, baño, aseo diario, indicaciones médicas y alertas.",
+  "description": "Bitácora compartida para el cuidado diario de Elian: alimentación, lactancia, sueño, pañales, salud, crecimiento, galería y alertas push.",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "portrait-primary",
   "background_color": "#EDF3FA",
   "theme_color": "#1657C9",
-  "lang": "es"
+  "lang": "es",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
 }

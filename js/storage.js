@@ -392,20 +392,41 @@
       formula: {
         brand: 'SIMILAC 1',
         presentation: '400 g',
-        openRemainingMl: 2800,
+        openRemainingGr: 400,
         closedCans: 1,
-        canMl: 2800,
-        lowThresholdMl: 450,
+        canGrams: 400,
+        lowThresholdGr: 100,
+        scoopGrams: 4.4,
         scoopWaterMl: 30,
         defaultFeedMl: 45,
         instructions:
-          '1 medida rasa por cada 30 ml de agua hervida tibia (aprox. 40 °C). Agitar bien y verificar temperatura en la muñeca antes de dar.',
+          '1 medida rasa (4.4 g) por cada 30 ml de agua hervida tibia (aprox. 40 °C). Agitar bien y verificar temperatura en la muñeca antes de dar.',
       },
     };
     const rawSupplies = st.supplies && typeof st.supplies === 'object' ? st.supplies : {};
     const rawD = rawSupplies.diapers || {};
     const rawW = rawSupplies.wipes || {};
     const rawF = rawSupplies.formula || {};
+    const presGrMatch = String(rawF.presentation || '').match(/(\d+(?:[.,]\d+)?)\s*(?:g|gr)\b/i);
+    const inferredCanGr =
+      rawF.canGrams !== undefined
+        ? Number(rawF.canGrams)
+        : presGrMatch
+        ? Math.round(Number(presGrMatch[1].replace(',', '.')))
+        : defaultSupplies.formula.canGrams;
+    const oldOpenMl =
+      rawF.openRemainingMl !== undefined
+        ? Number(rawF.openRemainingMl)
+        : rawF.remainingMl !== undefined
+        ? Number(rawF.remainingMl)
+        : null;
+    const oldCanMl = rawF.canMl ? Number(rawF.canMl) : 2800;
+    const inferredOpenGr =
+      rawF.openRemainingGr !== undefined
+        ? Number(rawF.openRemainingGr)
+        : oldOpenMl !== null && oldCanMl > 0
+        ? Math.round((oldOpenMl / oldCanMl) * inferredCanGr * 10) / 10
+        : inferredCanGr;
     const supplies = {
       diapers: {
         ...defaultSupplies.diapers,
@@ -423,14 +444,18 @@
       formula: {
         ...defaultSupplies.formula,
         ...rawF,
-        // Compatibilidad con campos anteriores 'name', 'remainingMl', 'cansReserve'
+        // Compatibilidad con campos anteriores ('name', 'remainingMl', 'openRemainingMl', 'cansReserve')
         brand: rawF.brand !== undefined ? rawF.brand : rawF.name || defaultSupplies.formula.brand,
-        openRemainingMl:
-          rawF.openRemainingMl !== undefined
-            ? Number(rawF.openRemainingMl)
-            : rawF.remainingMl !== undefined
-            ? Number(rawF.remainingMl)
-            : defaultSupplies.formula.openRemainingMl,
+        canGrams: Math.max(50, inferredCanGr || defaultSupplies.formula.canGrams),
+        openRemainingGr: Math.max(0, Number.isFinite(inferredOpenGr) ? inferredOpenGr : defaultSupplies.formula.openRemainingGr),
+        lowThresholdGr:
+          rawF.lowThresholdGr !== undefined
+            ? Number(rawF.lowThresholdGr)
+            : defaultSupplies.formula.lowThresholdGr,
+        scoopGrams:
+          rawF.scoopGrams !== undefined && Number(rawF.scoopGrams) > 0
+            ? Number(rawF.scoopGrams)
+            : defaultSupplies.formula.scoopGrams,
         closedCans:
           rawF.closedCans !== undefined
             ? Number(rawF.closedCans)

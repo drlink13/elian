@@ -252,6 +252,20 @@
     return fallback;
   }
 
+  function formatGrams(val) {
+    const n = Math.max(0, Math.round((Number(val) || 0) * 10) / 10);
+    return `${Number.isInteger(n) ? n : n.toFixed(1)} g`;
+  }
+
+  function computeFormulaGramsForMl(ml, formula = null) {
+    const f = formula || state.data?.settings?.supplies?.formula || {};
+    const ratioMl = Math.max(10, Number(f.scoopWaterMl) || 30);
+    const scoopGr = Math.max(0.5, Number(f.scoopGrams) || 4.4);
+    const val = (Number(ml) / ratioMl) * scoopGr;
+    if (!Number.isFinite(val) || val <= 0) return 0;
+    return Math.round(val * 10) / 10;
+  }
+
   function formatScoopsForMl(ml, scoopWaterMl = 30) {
     const ratio = Math.max(10, Number(scoopWaterMl) || 30);
     const val = Number(ml) / ratio;
@@ -265,24 +279,27 @@
     if (!f) return '';
     const brandTitle = [f.brand || 'Fórmula', f.presentation || ''].filter(Boolean).join(' · ');
     const ratio = Math.max(10, Number(f.scoopWaterMl) || 30);
-    const openMl = Number(f.openRemainingMl || 0);
+    const openGr = Number(f.openRemainingGr ?? 0);
     const closed = Number(f.closedCans || 0);
+    const targetGr = targetMl && Number(targetMl) > 0 ? computeFormulaGramsForMl(targetMl, f) : 0;
     const targetChip =
       targetMl && Number(targetMl) > 0
-        ? `<span class="status-tag pending num">${targetMl} ml = ${formatScoopsForMl(targetMl, ratio)}</span>`
-        : `<span class="status-tag pending num">${openMl} ml abierto · ${closed} cerrado(s)</span>`;
+        ? `<span class="status-tag pending num">${targetMl} ml = ${formatScoopsForMl(targetMl, ratio)} (${formatGrams(
+            targetGr
+          )})</span>`
+        : `<span class="status-tag pending num">${formatGrams(openGr)} abierto · ${closed} cerrado(s)</span>`;
 
     const presets = [30, 45, 60, 90, 120];
     const chipsHtml = withQuickChips
       ? `<div class="formula-ratio-chips">
           ${presets
-            .map(
-              (ml) =>
-                `<button type="button" class="chip chip-sm" data-formula-preset-ml="${ml}">${ml} ml (${formatScoopsForMl(
-                  ml,
-                  ratio
-                )})</button>`
-            )
+            .map((ml) => {
+              const gr = computeFormulaGramsForMl(ml, f);
+              return `<button type="button" class="chip chip-sm" data-formula-preset-ml="${ml}">${ml} ml (${formatScoopsForMl(
+                ml,
+                ratio
+              )} · ${formatGrams(gr)})</button>`;
+            })
             .join('')}
         </div>`
       : '';
@@ -312,7 +329,12 @@
       }
     } else if (kind === 'formula') {
       const ml = Math.max(5, Number(opts.ml || sup.formula.defaultFeedMl || 45));
-      sup.formula.openRemainingMl = Math.max(0, Number(sup.formula.openRemainingMl || 0) - ml);
+      const gramsUsed =
+        opts.grams != null && Number(opts.grams) > 0
+          ? Number(opts.grams)
+          : computeFormulaGramsForMl(ml, sup.formula);
+      const nextGr = Math.max(0, Number(sup.formula.openRemainingGr ?? 0) - gramsUsed);
+      sup.formula.openRemainingGr = Math.round(nextGr * 10) / 10;
     } else {
       return;
     }
@@ -445,7 +467,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-18');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-19');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -1765,12 +1787,12 @@
     const dClosed = Number(diapers.closedPacks || 0);
     const wOpen = Number(wipes?.openCount || 0);
     const wClosed = Number(wipes?.closedPacks || 0);
-    const fOpen = Number(formula.openRemainingMl || 0);
+    const fOpen = Number(formula.openRemainingGr ?? 0);
     const fClosed = Number(formula.closedCans || 0);
 
     const lowDiapers = dOpen <= Number(diapers.lowThreshold || 15);
     const lowWipes = wOpen <= Number(wipes?.lowThreshold || 20);
-    const lowFormula = fOpen <= Number(formula.lowThresholdMl || 450);
+    const lowFormula = fOpen <= Number(formula.lowThresholdGr ?? 100);
 
     if (!lowDiapers && !lowWipes && !lowFormula) {
       banner.classList.add('hidden');
@@ -1787,7 +1809,7 @@
       warnings.push(`Toallas húmedas${wLabel}: ${wOpen} abierto (${wClosed} cerr.)`);
     }
     if (lowFormula) {
-      warnings.push(`${formula.brand || 'Fórmula'}: ${fOpen} ml abierto (${fClosed} cerr.)`);
+      warnings.push(`${formula.brand || 'Fórmula'}: ${formatGrams(fOpen)} abierto (${fClosed} cerr.)`);
     }
 
     banner.classList.remove('hidden');
@@ -1828,15 +1850,16 @@
     const wPct = Math.min(100, Math.round((wOpen / wPack) * 100));
     const wMeta = wipes?.brand ? `Marca: ${wipes.brand}` : 'Sin marca · Descuenta 2–4 por pañal';
 
-    // 3. Fórmula
-    const fOpen = Number(formula.openRemainingMl || 0);
+    // 3. Fórmula (en gramos)
+    const fOpen = Number(formula.openRemainingGr ?? 0);
     const fClosed = Number(formula.closedCans || 0);
-    const fCan = Math.max(100, Number(formula.canMl || 2800));
-    const fTotalMl = fOpen + fClosed * fCan;
-    const fLow = fOpen <= Number(formula.lowThresholdMl || 450);
+    const fCan = Math.max(50, Number(formula.canGrams || 400));
+    const fTotalGr = Math.round((fOpen + fClosed * fCan) * 10) / 10;
+    const fLow = fOpen <= Number(formula.lowThresholdGr ?? 100);
     const fPct = Math.min(100, Math.round((fOpen / fCan) * 100));
     const defFeed = Math.max(15, Number(formula.defaultFeedMl || 45));
-    const estFeedsOpen = Math.floor(fOpen / defFeed);
+    const feedGrams = computeFormulaGramsForMl(defFeed, formula) || 6.6;
+    const estFeedsOpen = feedGrams > 0 ? Math.floor(fOpen / feedGrams) : 0;
     const fTitle = [formula.brand || 'Fórmula', formula.presentation || ''].filter(Boolean).join(' · ');
 
     grid.innerHTML = `
@@ -1918,13 +1941,13 @@
         <div class="supply-split-stats">
           <div class="supply-stat-pill">
             <span>Tarro abierto</span>
-            <strong class="num">${fOpen} ml</strong>
-            <small>≈ ${estFeedsOpen} de ${defFeed} ml</small>
+            <strong class="num">${formatGrams(fOpen)}</strong>
+            <small>≈ ${estFeedsOpen} tomas de ${defFeed} ml</small>
           </div>
           <div class="supply-stat-pill">
             <span>Tarros cerrados</span>
             <strong class="num">${fClosed} tarro(s)</strong>
-            <small>${fCan} ml c/u · Total ${fTotalMl} ml</small>
+            <small>${formatGrams(fCan)} c/u · Total ${formatGrams(fTotalGr)}</small>
           </div>
         </div>
 
@@ -1935,9 +1958,9 @@
         ${buildFormulaGuideHtml(defFeed, false)}
 
         <div class="supply-actions">
-          <button type="button" class="btn btn-primary btn-xs" data-supply-act="formula-open">Abrir tarro cerrado (+${fCan} ml)</button>
+          <button type="button" class="btn btn-primary btn-xs" data-supply-act="formula-open">Abrir tarro cerrado (+${formatGrams(fCan)})</button>
           <button type="button" class="btn btn-secondary btn-xs" data-supply-act="formula-add-closed">+1 tarro cerrado</button>
-          <button type="button" class="btn btn-ghost btn-xs" data-supply-act="formula-minus">-${defFeed} ml</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-supply-act="formula-minus">-${formatGrams(feedGrams)}</button>
           <button type="button" class="btn btn-ghost btn-xs" data-supply-act="formula-remind">🛒 Recordar</button>
         </div>
       </article>
@@ -3396,10 +3419,11 @@
       const f = sup.formula || {
         brand: 'SIMILAC 1',
         presentation: '400 g',
-        openRemainingMl: 2800,
+        openRemainingGr: 400,
         closedCans: 1,
-        canMl: 2800,
-        lowThresholdMl: 450,
+        canGrams: 400,
+        lowThresholdGr: 100,
+        scoopGrams: 4.4,
         scoopWaterMl: 30,
         defaultFeedMl: 45,
         instructions: '',
@@ -3468,7 +3492,7 @@
 
         <hr style="border:none; border-top:1px solid var(--border-hairline); margin:12px 0;" />
 
-        <h4 style="margin:0 0 8px; font-size:0.86rem; color:var(--accent-primary);">🍼 Fórmula activa e instrucciones</h4>
+        <h4 style="margin:0 0 8px; font-size:0.86rem; color:var(--accent-primary);">🍼 Fórmula activa e instrucciones (en gramos)</h4>
         <div class="field-row">
           <div class="field">
             <label for="sup-formula-brand">Marca / Fórmula</label>
@@ -3481,8 +3505,8 @@
         </div>
         <div class="field-row">
           <div class="field">
-            <label for="sup-formula-open">Tarro abierto (ml aprox.)</label>
-            <input id="sup-formula-open" class="input num" type="number" min="0" max="15000" value="${f.openRemainingMl ?? 0}" required />
+            <label for="sup-formula-open-gr">Tarro abierto (g)</label>
+            <input id="sup-formula-open-gr" class="input num" type="number" step="0.1" min="0" max="5000" value="${f.openRemainingGr ?? 0}" required />
           </div>
           <div class="field">
             <label for="sup-formula-closed">Tarros cerrados</label>
@@ -3491,23 +3515,27 @@
         </div>
         <div class="field-row">
           <div class="field">
-            <label for="sup-formula-can">ml por tarro nuevo</label>
-            <input id="sup-formula-can" class="input num" type="number" min="100" max="15000" value="${f.canMl || 2800}" required />
+            <label for="sup-formula-can-gr">Gramos por tarro nuevo (g)</label>
+            <input id="sup-formula-can-gr" class="input num" type="number" step="1" min="50" max="5000" value="${f.canGrams || 400}" required />
           </div>
           <div class="field">
-            <label for="sup-formula-low">Avisar si abierto ≤ ml</label>
-            <input id="sup-formula-low" class="input num" type="number" min="50" max="5000" value="${f.lowThresholdMl || 450}" required />
+            <label for="sup-formula-low-gr">Avisar si abierto ≤ (g)</label>
+            <input id="sup-formula-low-gr" class="input num" type="number" step="1" min="10" max="2000" value="${f.lowThresholdGr ?? 100}" required />
           </div>
         </div>
         <div class="field-row">
           <div class="field">
+            <label for="sup-formula-scoop-gr">Gramos por 1 medida (g)</label>
+            <input id="sup-formula-scoop-gr" class="input num" type="number" step="0.1" min="0.5" max="50" value="${f.scoopGrams || 4.4}" required />
+          </div>
+          <div class="field">
             <label for="sup-formula-ratio">ml de agua por 1 medida</label>
             <input id="sup-formula-ratio" class="input num" type="number" min="10" max="120" value="${f.scoopWaterMl || 30}" required />
           </div>
-          <div class="field">
-            <label for="sup-formula-default-ml">Toma habitual (ml)</label>
-            <input id="sup-formula-default-ml" class="input num" type="number" min="10" max="400" value="${f.defaultFeedMl || 45}" required />
-          </div>
+        </div>
+        <div class="field">
+          <label for="sup-formula-default-ml">Toma habitual (ml de agua preparada)</label>
+          <input id="sup-formula-default-ml" class="input num" type="number" min="10" max="400" value="${f.defaultFeedMl || 45}" required />
         </div>
         <div class="field">
           <label for="sup-formula-instructions">Instrucciones de uso y preparación (se vincula al dar fórmula)</label>
@@ -3648,10 +3676,11 @@
           formula: {
             brand: ($('sup-formula-brand')?.value || 'SIMILAC 1').trim() || 'Fórmula',
             presentation: ($('sup-formula-pres')?.value || '').trim(),
-            openRemainingMl: Math.max(0, Math.round(Number($('sup-formula-open')?.value || 0))),
+            openRemainingGr: Math.max(0, Math.round(Number($('sup-formula-open-gr')?.value || 0) * 10) / 10),
             closedCans: Math.max(0, Math.round(Number($('sup-formula-closed')?.value || 0))),
-            canMl: Math.max(100, Math.round(Number($('sup-formula-can')?.value || 2800))),
-            lowThresholdMl: Math.max(50, Math.round(Number($('sup-formula-low')?.value || 450))),
+            canGrams: Math.max(50, Math.round(Number($('sup-formula-can-gr')?.value || 400))),
+            lowThresholdGr: Math.max(10, Math.round(Number($('sup-formula-low-gr')?.value || 100))),
+            scoopGrams: Math.max(0.5, Math.round(Number($('sup-formula-scoop-gr')?.value || 4.4) * 10) / 10),
             scoopWaterMl: Math.max(10, Math.round(Number($('sup-formula-ratio')?.value || 30))),
             defaultFeedMl: Math.max(10, Math.round(Number($('sup-formula-default-ml')?.value || 45))),
             instructions: ($('sup-formula-instructions')?.value || '').trim(),
@@ -4264,10 +4293,11 @@
 
     const f = showSchedName && sched.category === 'feeding' ? state.data?.settings?.supplies?.formula : null;
     const doseMl = f ? parseFormulaMl(sched.dosage, f.defaultFeedMl || 0) : 0;
+    const doseGr = f && doseMl ? computeFormulaGramsForMl(doseMl, f) : 0;
     const formulaDoseLine = f
       ? `<div class="dose-formula-link" style="margin-top:4px; font-size:0.75rem; color:var(--accent-primary); font-weight:700;">📘 ${escapeHtml(
           f.brand || 'Fórmula'
-        )}${doseMl ? ` · ${escapeHtml(formatScoopsForMl(doseMl, f.scoopWaterMl))}` : ''}${
+        )}${doseMl ? ` · ${escapeHtml(formatScoopsForMl(doseMl, f.scoopWaterMl))} (${formatGrams(doseGr)})` : ''}${
           f.instructions ? ` — <span style="font-weight:500; color:var(--text-secondary);">${escapeHtml(f.instructions)}</span>` : ''
         }</div>`
       : '';
@@ -5536,7 +5566,7 @@
           if (sup.wipes && Number(sup.wipes.openCount || 0) <= Number(sup.wipes.lowThreshold || 20)) {
             toBuy.push(`toallas húmedas${sup.wipes.brand ? ` ${sup.wipes.brand}` : ''}`);
           }
-          if (Number(sup.formula.openRemainingMl || 0) <= Number(sup.formula.lowThresholdMl || 450)) {
+          if (Number(sup.formula.openRemainingGr ?? 0) <= Number(sup.formula.lowThresholdGr ?? 100)) {
             toBuy.push(
               `fórmula ${[sup.formula.brand || '', sup.formula.presentation || ''].filter(Boolean).join(' ')}`.trim()
             );
@@ -5626,19 +5656,23 @@
           sup.wipes.openCount = Math.max(0, Number(sup.wipes.openCount || 0) - 2);
           toastMsg = '-2 toallitas del paquete abierto';
         } else if (act === 'formula-open') {
-          const canMl = Math.max(100, Number(sup.formula.canMl || 2800));
-          sup.formula.openRemainingMl = Number(sup.formula.openRemainingMl || 0) + canMl;
+          const canGr = Math.max(50, Number(sup.formula.canGrams || 400));
+          sup.formula.openRemainingGr = Math.round((Number(sup.formula.openRemainingGr ?? 0) + canGr) * 10) / 10;
           if (Number(sup.formula.closedCans || 0) > 0) {
             sup.formula.closedCans = Number(sup.formula.closedCans) - 1;
           }
-          toastMsg = `Tarro de fórmula abierto (+${canMl} ml)`;
+          toastMsg = `Tarro de fórmula abierto (+${formatGrams(canGr)})`;
         } else if (act === 'formula-add-closed') {
           sup.formula.closedCans = Number(sup.formula.closedCans || 0) + 1;
           toastMsg = '+1 tarro cerrado de fórmula';
         } else if (act === 'formula-minus') {
           const defFeed = Math.max(10, Number(sup.formula.defaultFeedMl || 45));
-          sup.formula.openRemainingMl = Math.max(0, Number(sup.formula.openRemainingMl || 0) - defFeed);
-          toastMsg = `-${defFeed} ml del tarro abierto`;
+          const grUsed = computeFormulaGramsForMl(defFeed, sup.formula) || 6.6;
+          sup.formula.openRemainingGr = Math.max(
+            0,
+            Math.round((Number(sup.formula.openRemainingGr ?? 0) - grUsed) * 10) / 10
+          );
+          toastMsg = `-${formatGrams(grUsed)} del tarro abierto`;
         }
         state.data.settings.supplies = sup;
         renderSuppliesView();

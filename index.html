@@ -4,18 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Elian — Bitácora de Cuidado</title>
-  <meta name="theme-color" content="#1657C9" />
+  <meta name="theme-color" content="#1A3D5A" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Elian" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-  <link rel="manifest" href="./manifest.json?v=20261226-14" />
+  <link rel="manifest" href="./manifest.json?v=20261226-15" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261226-14" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,800;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=20261226-15" />
 </head>
 <body>
   <!-- ====================================================================
@@ -132,12 +132,12 @@
 
           <div id="active-timers-banner" class="active-timers-stack hidden"></div>
 
-          <div class="timer-launch-grid">
-            <button id="btn-timer-sleep" class="timer-launch-btn timer-sleep" type="button">
+          <div class="timer-launch-grid timer-grid-bento">
+            <button id="btn-timer-sleep" class="timer-launch-btn timer-sleep timer-wide" type="button">
               <span class="timer-emoji" aria-hidden="true">😴</span>
               <span class="timer-copy">
-                <strong>Dormir</strong>
-                <span id="btn-timer-sleep-sub">Iniciar siesta / noche</span>
+                <strong>Dormir ahora</strong>
+                <span id="btn-timer-sleep-sub">Iniciar siesta o sueño nocturno</span>
               </span>
             </button>
             <button id="btn-timer-feed-left" class="timer-launch-btn timer-feed" type="button">
@@ -152,13 +152,6 @@
               <span class="timer-copy">
                 <strong>Pecho Der</strong>
                 <span id="btn-timer-right-sub">Iniciar lado der.</span>
-              </span>
-            </button>
-            <button id="btn-timer-tummy" class="timer-launch-btn timer-tummy" type="button">
-              <span class="timer-emoji" aria-hidden="true">👶</span>
-              <span class="timer-copy">
-                <strong>Boca abajo</strong>
-                <span id="btn-timer-tummy-sub">Tummy time</span>
               </span>
             </button>
           </div>
@@ -190,19 +183,19 @@
         <!-- Ventana de vigilia inteligente (estilo Huckleberry) -->
         <section id="wake-window-card" class="wake-window-card hidden"></section>
 
-        <!-- 3. Estado actual: hace cuánto fue cada cuidado hoy -->
-        <div class="section-label">Estado de hoy</div>
-        <div class="kpi-strip">
-          <button type="button" class="kpi-tile kpi-interactive kpi-tint-feeding" data-quick="feeding">
+        <!-- 3. Estado actual: Bento asimétrico con nombres claros -->
+        <div class="section-label">Resumen de hoy</div>
+        <div class="kpi-strip bento-kpi-grid">
+          <button type="button" class="kpi-tile kpi-interactive kpi-bento-sky kpi-span-2" data-quick="feeding">
             <div class="kpi-head">
-              <span class="kpi-label">Última toma</span>
+              <span class="kpi-label">Última comida</span>
               <span class="kpi-dot dot-feeding" aria-hidden="true"></span>
             </div>
-            <div id="kpi-feedings" class="kpi-value num">Sin tomas</div>
-            <div id="kpi-feedings-sub" class="kpi-sub">0 hoy</div>
+            <div id="kpi-feedings" class="kpi-value num">Sin comidas</div>
+            <div id="kpi-feedings-sub" class="kpi-sub">0 veces hoy</div>
           </button>
 
-          <button type="button" class="kpi-tile kpi-interactive kpi-tint-diaper" data-quick="diaper">
+          <button type="button" class="kpi-tile kpi-interactive kpi-bento-sand" data-quick="diaper">
             <div class="kpi-head">
               <span class="kpi-label">Último pañal</span>
               <span class="kpi-dot dot-diaper" aria-hidden="true"></span>
@@ -211,7 +204,7 @@
             <div id="kpi-diapers-sub" class="kpi-sub">0 pipí · 0 caca</div>
           </button>
 
-          <button type="button" class="kpi-tile kpi-interactive kpi-tint-sleep" data-quick="sleep">
+          <button type="button" class="kpi-tile kpi-interactive kpi-bento-cream" data-quick="sleep">
             <div class="kpi-head">
               <span class="kpi-label">Sueño hoy</span>
               <span class="kpi-dot dot-sleep" aria-hidden="true"></span>
@@ -220,9 +213,9 @@
             <div id="kpi-sleep-sub" class="kpi-sub">Sin registros</div>
           </button>
 
-          <button type="button" class="kpi-tile kpi-interactive kpi-tint-med" id="kpi-goto-plan">
+          <button type="button" class="kpi-tile kpi-interactive kpi-bento-navy kpi-span-2" id="kpi-goto-plan">
             <div class="kpi-head">
-              <span class="kpi-label">Dosis y rutina</span>
+              <span class="kpi-label">Indicaciones y rutina</span>
               <span class="kpi-dot dot-med" aria-hidden="true"></span>
             </div>
             <div id="kpi-meds" class="kpi-value num">0 / 0</div>
@@ -265,11 +258,11 @@
                 <span>Eructos o gases</span>
               </div>
             </button>
-            <button class="action-tile cat-tummy" data-quick="tummy" type="button">
-              <div class="quick-icon-badge" aria-hidden="true">👶</div>
+            <button class="action-tile cat-med" data-quick="new-schedule" type="button">
+              <div class="quick-icon-badge" aria-hidden="true">💊</div>
               <div class="action-tile-copy">
-                <strong>Boca abajo</strong>
-                <span>Tiempo de juego</span>
+                <strong>Indicación</strong>
+                <span>Pastillas o citas</span>
               </div>
             </button>
             <button class="action-tile cat-photo" data-quick="media" type="button">
@@ -728,11 +721,10 @@
 
           <div class="chip-group" id="history-filters" style="margin-bottom:14px;">
             <button type="button" class="chip selected" data-filter="all">Todos</button>
-            <button type="button" class="chip" data-filter="feeding">Alimentación</button>
+            <button type="button" class="chip" data-filter="feeding">Comida</button>
             <button type="button" class="chip" data-filter="diaper">Pañal</button>
             <button type="button" class="chip" data-filter="sleep">Sueño</button>
             <button type="button" class="chip" data-filter="gas">Chanchos / Peos</button>
-            <button type="button" class="chip" data-filter="tummy">Boca abajo</button>
             <button type="button" class="chip" data-filter="health">Temp / Salud</button>
             <button type="button" class="chip" data-filter="routine">Baño / Aseo</button>
             <button type="button" class="chip" data-filter="dose">Indicaciones</button>
@@ -1102,12 +1094,11 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-  <script defer src="./js/schedule.js?v=20261226-14"></script>
-  <script defer src="./js/storage.js?v=20261226-14"></script>
-  <script defer src="./js/charts.js?v=20261226-14"></script>
-  <script defer src="./js/baby3d.js?v=20261226-14"></script>
-  <script defer src="./js/whitenoise.js?v=20261226-14"></script>
-  <script defer src="./js/app.js?v=20261226-14"></script>
+  <script defer src="./js/schedule.js?v=20261226-15"></script>
+  <script defer src="./js/storage.js?v=20261226-15"></script>
+  <script defer src="./js/charts.js?v=20261226-15"></script>
+  <script defer src="./js/baby3d.js?v=20261226-15"></script>
+  <script defer src="./js/whitenoise.js?v=20261226-15"></script>
+  <script defer src="./js/app.js?v=20261226-15"></script>
 </body>
 </html>

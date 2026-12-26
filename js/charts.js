@@ -366,13 +366,13 @@
     const isNight = document.documentElement.getAttribute('data-theme') === 'night';
     return {
       isNight,
-      text: isNight ? '#AEC5E6' : '#4A607D',
-      textStrong: isNight ? '#EDF4FF' : '#0D1F3C',
-      grid: isNight ? 'rgba(159, 181, 214, 0.14)' : 'rgba(13, 31, 60, 0.08)',
-      sleepBar: isNight ? '#4D8EF7' : '#1657C9',
-      peeBar: isNight ? '#38BDF8' : '#0284C7',
-      poopBar: isNight ? '#818CF8' : '#1E3A8A',
-      avgLine: isNight ? '#2DD4BF' : '#0D9488',
+      text: isNight ? '#C9DFEC' : '#4E667B',
+      textStrong: isNight ? '#FFF7EA' : '#1A3D5A',
+      grid: isNight ? 'rgba(183, 223, 242, 0.14)' : 'rgba(191, 165, 122, 0.25)',
+      sleepBar: isNight ? '#7EC0E2' : '#3A7CA5',
+      peeBar: isNight ? '#B7DFF2' : '#5EA3C4',
+      poopBar: isNight ? '#D6BD94' : '#1A3D5A',
+      avgLine: isNight ? '#BFA57A' : '#BFA57A',
     };
   }
 

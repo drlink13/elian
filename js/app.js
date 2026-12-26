@@ -336,7 +336,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-14');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-15');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -1184,13 +1184,13 @@
       .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
     const todayLogs = allLogsSorted.filter((l) => getDateKey(l.timestamp) === todayKey);
 
-    // 1. Última toma (busca la última toma real incluso si fue anoche)
+    // 1. Última comida (busca la última comida real incluso si fue anoche)
     const todayFeedings = todayLogs.filter((l) => l.type === 'feeding');
     const lastFeeding = allLogsSorted.find((l) => l.type === 'feeding');
-    $('kpi-feedings').textContent = lastFeeding ? formatTimeAgoEs(lastFeeding.timestamp) : 'Sin tomas';
+    $('kpi-feedings').textContent = lastFeeding ? formatTimeAgoEs(lastFeeding.timestamp) : 'Sin comidas';
     $('kpi-feedings-sub').textContent =
       todayFeedings.length > 0
-        ? `${todayFeedings.length} hoy · última ${formatTime(todayFeedings[0].timestamp)}`
+        ? `${todayFeedings.length} ${todayFeedings.length === 1 ? 'vez' : 'veces'} hoy · ${formatTime(todayFeedings[0].timestamp)}`
         : lastFeeding
         ? `0 hoy · última ${formatShortDate(lastFeeding.timestamp)} ${formatTime(lastFeeding.timestamp)}`
         : 'Toca para registrar';
@@ -1273,12 +1273,10 @@
     const sleepBtn = $('btn-timer-sleep');
     const leftBtn = $('btn-timer-feed-left');
     const rightBtn = $('btn-timer-feed-right');
-    const tummyBtn = $('btn-timer-tummy');
 
     sleepBtn?.classList.toggle('is-running', Boolean(timers.sleep?.startedAt));
     leftBtn?.classList.toggle('is-running', timers.feeding?.side === 'left');
     rightBtn?.classList.toggle('is-running', timers.feeding?.side === 'right');
-    tummyBtn?.classList.toggle('is-running', Boolean(timers.tummy?.startedAt));
 
     leftBtn?.classList.toggle('is-suggested', !timers.feeding?.startedAt && lastSide === 'right');
     rightBtn?.classList.toggle('is-suggested', !timers.feeding?.startedAt && lastSide === 'left');
@@ -1286,7 +1284,7 @@
     if ($('btn-timer-sleep-sub')) {
       $('btn-timer-sleep-sub').textContent = timers.sleep?.startedAt
         ? 'Durmiendo ahora...'
-        : 'Iniciar siesta / noche';
+        : 'Iniciar siesta o sueño nocturno';
     }
     if ($('btn-timer-left-sub')) {
       $('btn-timer-left-sub').textContent =
@@ -1303,9 +1301,6 @@
           : lastSide === 'left'
           ? 'Sugerido ahora'
           : 'Iniciar lado der.';
-    }
-    if ($('btn-timer-tummy-sub')) {
-      $('btn-timer-tummy-sub').textContent = timers.tummy?.startedAt ? 'En curso...' : 'Tummy time';
     }
 
     const activeEntries = [];
@@ -1605,8 +1600,8 @@
     }
     if ($('baby3d-stage-sub')) {
       $('baby3d-stage-sub').textContent = isSimulating
-        ? `Simulación de crecimiento · Arrastra para girar 360°`
-        : `${stage.subtitle} · Arrastra para girar 360°`;
+        ? `Simulación de crecimiento · Mueve el dedo para inclinar en 3D`
+        : `${stage.subtitle} · Toca y mueve para efecto 3D`;
     }
     if ($('baby3d-sim-label')) {
       $('baby3d-sim-label').textContent = isSimulating
@@ -1917,8 +1912,8 @@
           <p>🍼 Tomas: <strong>${feedings.length}</strong>${escapeHtml(avgFeed)}\n💧 Pipí: <strong>${pee}</strong>${escapeHtml(avgPee)} · 💩 Caca: <strong>${poop}</strong>${escapeHtml(avgPoop)}</p>
         </div>
         <div class="report-block">
-          <h4>Sueño y Estimulación</h4>
-          <p>😴 Sueño total: <strong>${formatSleepDuration(sleepMin)}</strong> (${sleepLogs.length} bloques)${escapeHtml(avgSleep)}\n👶 Boca abajo (Tummy time): <strong>${tummyMin} min</strong> (${tummyLogs.length} sesiones)</p>
+          <h4>Sueño</h4>
+          <p>😴 Sueño total: <strong>${formatSleepDuration(sleepMin)}</strong> (${sleepLogs.length} bloques)${escapeHtml(avgSleep)}</p>
         </div>
         <div class="report-block">
           <h4>Temperatura, Síntomas e Indicaciones</h4>
@@ -1930,10 +1925,9 @@
     state.lastReportText = [
       `📋 Resumen de Cuidado — ${BABY_PROFILE.name} (${periodTitle})`,
       age ? `Edad: ${age.detailLabel}` : null,
-      `🍼 Alimentación: ${feedings.length} tomas${avgFeed}`,
+      `🍼 Comidas: ${feedings.length}${avgFeed}`,
       `🧷 Pañales: ${pee} pipí${avgPee} · ${poop} caca${avgPoop}`,
       `😴 Sueño: ${formatSleepDuration(sleepMin)} (${sleepLogs.length} bloques)${avgSleep}`,
-      `👶 Boca abajo: ${tummyMin} min (${tummyLogs.length} sesiones)`,
       `🌡️ Salud:\n${healthTxt}`,
       `💊 Indicaciones: ${activeMeds.length > 0 ? activeMeds.join(', ') : 'Ninguna'}`,
     ]
@@ -4217,7 +4211,6 @@
     $('btn-timer-sleep')?.addEventListener('click', () => startLiveTimer('sleep'));
     $('btn-timer-feed-left')?.addEventListener('click', () => startLiveTimer('feeding', { side: 'left' }));
     $('btn-timer-feed-right')?.addEventListener('click', () => startLiveTimer('feeding', { side: 'right' }));
-    $('btn-timer-tummy')?.addEventListener('click', () => startLiveTimer('tummy'));
 
     // Botones de barra superior (Ajustes) y volver
     $('btn-open-settings')?.addEventListener('click', () => {

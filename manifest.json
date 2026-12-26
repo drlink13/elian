@@ -2,13 +2,13 @@
   "id": "./",
   "name": "Elian — Bitácora de Cuidado",
   "short_name": "Elian",
-  "description": "Bitácora compartida para el cuidado diario de Elian: alimentación, lactancia, sueño, pañales, salud, crecimiento, galería y alertas push.",
+  "description": "Bitácora compartida para el cuidado diario de Elian: alimentación, lactancia, sueño, pañales, control de crecimiento 3D, galería y alertas push.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#EDF3FA",
-  "theme_color": "#1657C9",
+  "background_color": "#FFF7EA",
+  "theme_color": "#1A3D5A",
   "lang": "es",
   "icons": [
     {

@@ -516,7 +516,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-21');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-22');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -2798,7 +2798,7 @@
     const container = $('dashboard-doses-list');
     const nowMs = Date.now();
     const todayKey = getDateKey(new Date(nowMs));
-    const overdueLimitMs = 6 * 3600 * 1000;
+    const window6hMs = 6 * 3600 * 1000;
 
     const items = [];
     for (const sched of state.data?.schedules || []) {
@@ -2806,11 +2806,13 @@
         const schedMs = new Date(dose.scheduledISO).getTime();
         const isToday = getDateKey(dose.scheduledISO) === todayKey;
         const isPendingOverdueWithin6h =
-          dose.status === 'pending' && schedMs < nowMs && nowMs - schedMs <= overdueLimitMs;
+          dose.status === 'pending' && schedMs < nowMs && nowMs - schedMs <= window6hMs;
+        const isPendingUpcomingWithin6h =
+          dose.status === 'pending' && schedMs >= nowMs && schedMs - nowMs <= window6hMs;
         const isStalePending =
-          dose.status === 'pending' && schedMs < nowMs && nowMs - schedMs > overdueLimitMs;
+          dose.status === 'pending' && schedMs < nowMs && nowMs - schedMs > window6hMs;
 
-        if ((isToday && !isStalePending) || isPendingOverdueWithin6h) {
+        if ((isToday && !isStalePending) || isPendingOverdueWithin6h || isPendingUpcomingWithin6h) {
           items.push({ sched, dose });
         }
       }

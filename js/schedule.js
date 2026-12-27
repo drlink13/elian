@@ -141,6 +141,7 @@
   }
 
   const OVERDUE_WINDOW_MIN = 360; // 6 horas hacia atrás sin importar si cambia el día
+  const UPCOMING_WINDOW_MIN = 360; // 6 horas hacia adelante sin importar si pasa la medianoche
 
   function computeUpcomingAlerts(data, now = new Date()) {
     const nowMs = now.getTime();
@@ -152,7 +153,7 @@
     const alerts = [];
     const settings = data.settings || {};
 
-    // 1. Dosis pendientes: atrasadas dentro de las últimas 6 horas (aunque sea de ayer) + próximas de hoy o dentro de anticipación
+    // 1. Dosis pendientes: atrasadas en las últimas 6 h + próximas en las siguientes 6 h (sin importar cambio de día) o de hoy/anticipación
     for (const sched of data.schedules || []) {
       const schedOffsets = normalizeOffsets(sched.notifyOffsets, [30, 0]);
       const maxOff = schedOffsets[0] || 60;
@@ -167,7 +168,8 @@
         const isOverdue = diffMin < 0 && diffMin >= -OVERDUE_WINDOW_MIN;
         const isUpcoming =
           diffMin >= 0 &&
-          (getDateKey(dose.scheduledISO) === todayKey || diffMin <= Math.max(maxOff, 120));
+          (getDateKey(dose.scheduledISO) === todayKey ||
+            diffMin <= Math.max(maxOff, UPCOMING_WINDOW_MIN));
 
         if (isOverdue || isUpcoming) {
           const doseInfo = sched.dosage ? ` (${sched.dosage})` : '';
@@ -207,7 +209,7 @@
       }
     }
 
-    // 2. Recordatorios diarios fijos: atrasados en las últimas 6 horas (cruza medianoche) + próximos de hoy/anticipación
+    // 2. Recordatorios diarios fijos: atrasados 6 h atrás + próximos 6 h adelante (cruza medianoche) o de hoy/anticipación
     const candidateDates = [yesterdayKey, todayKey, tomorrowKey];
     for (const rem of settings.fixedReminders || []) {
       if (!rem.time) continue;
@@ -223,7 +225,8 @@
 
         const isOverdue = diffMin < 0 && diffMin >= -OVERDUE_WINDOW_MIN;
         const isUpcoming =
-          diffMin >= 0 && (dateKey === todayKey || diffMin <= Math.max(maxOff, 120));
+          diffMin >= 0 &&
+          (dateKey === todayKey || diffMin <= Math.max(maxOff, UPCOMING_WINDOW_MIN));
 
         if (!isOverdue && !isUpcoming) continue;
 

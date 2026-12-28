@@ -1751,6 +1751,75 @@ button {
   font-weight: 700;
   box-shadow: var(--shadow-lg);
   border-left: 4px solid var(--blue-500);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.toast-with-action {
+  pointer-events: auto;
+}
+
+.toast-text {
+  flex: 1;
+}
+
+.toast-action-btn {
+  background: rgba(183, 223, 242, 0.18);
+  color: #b7dff2;
+  border: 1px solid rgba(183, 223, 242, 0.38);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.toast-action-btn:hover {
+  background: rgba(183, 223, 242, 0.3);
+}
+
+.toast-action-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media print {
+  body > *:not(#pediatric-report-backdrop) {
+    display: none !important;
+  }
+  #pediatric-report-backdrop {
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+  #pediatric-report-backdrop .modal {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    padding: 0 !important;
+  }
+  #pediatric-report-backdrop .sheet-handle,
+  #pediatric-report-backdrop .close-btn,
+  #pediatric-report-backdrop .segment-bar,
+  #pediatric-report-backdrop .modal-footer {
+    display: none !important;
+  }
+  #pediatric-report-backdrop .report-block {
+    break-inside: avoid;
+    border: 1px solid #d1d5db !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    margin-bottom: 12px !important;
+  }
 }
 
 /* ==========================================================================

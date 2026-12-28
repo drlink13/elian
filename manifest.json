@@ -23,5 +23,35 @@
       "type": "image/png",
       "purpose": "any maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Registrar toma",
+      "short_name": "Toma",
+      "description": "Abrir registro rápido de leche o lactancia",
+      "url": "./index.html?quickAction=feeding",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Registrar pañal",
+      "short_name": "Pañal",
+      "description": "Registrar cambio de pañal",
+      "url": "./index.html?quickAction=diaper",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Registrar sueño",
+      "short_name": "Sueño",
+      "description": "Registrar o iniciar sueño de Elian",
+      "url": "./index.html?quickAction=sleep",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Ver alertas",
+      "short_name": "Alertas",
+      "description": "Revisar próximas dosis y recordatorios",
+      "url": "./index.html?openAlerts=1",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    }
   ]
 }

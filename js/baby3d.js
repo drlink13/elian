@@ -708,11 +708,45 @@
   // Controlador WebGL Three.js con ResizeObserver (CERO estiramiento)
   // ==========================================================================
   let ctx3d = null;
+  let threeLoadPromise = null;
+  let pendingMount = null;
+  const THREE_CDN_URL = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
+
+  function ensureThreeLoaded() {
+    if (global.THREE) return Promise.resolve(global.THREE);
+    if (threeLoadPromise) return threeLoadPromise;
+    threeLoadPromise = new Promise((resolve, reject) => {
+      const existing = document.querySelector(`script[data-three-lazy="1"]`);
+      if (existing) {
+        existing.addEventListener('load', () => resolve(global.THREE), { once: true });
+        existing.addEventListener('error', reject, { once: true });
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = THREE_CDN_URL;
+      s.async = true;
+      s.dataset.threeLazy = '1';
+      s.onload = () => (global.THREE ? resolve(global.THREE) : reject(new Error('Three.js no disponible')));
+      s.onerror = (e) => {
+        threeLoadPromise = null;
+        reject(e);
+      };
+      document.head.appendChild(s);
+    });
+    return threeLoadPromise;
+  }
 
   function destroyBaby3D() {
     if (!ctx3d) return;
     if (ctx3d.rafId) cancelAnimationFrame(ctx3d.rafId);
     if (ctx3d.resizeObserver) ctx3d.resizeObserver.disconnect();
+    if (ctx3d.cleanupListeners) {
+      try {
+        ctx3d.cleanupListeners();
+      } catch {
+        // ignorar
+      }
+    }
     if (ctx3d.renderer) {
       try {
         ctx3d.renderer.dispose();
@@ -740,7 +774,28 @@
     if (!container) return getGrowthStage(ageDays);
     const stage = getGrowthStage(ageDays);
     const THREE = global.THREE;
-    if (!THREE) return stage;
+    if (!THREE) {
+      pendingMount = { container, ageDays };
+      if (!container.querySelector('.baby3d-loading')) {
+        container.innerHTML =
+          '<div class="baby3d-loading" style="display:flex;align-items:center;justify-content:center;height:100%;min-height:240px;color:var(--text-secondary);font-size:0.86rem;font-weight:600;">Cargando modelo 3D...</div>';
+      }
+      ensureThreeLoaded()
+        .then(() => {
+          if (pendingMount && pendingMount.container && pendingMount.container.isConnected) {
+            const target = pendingMount;
+            pendingMount = null;
+            mountBaby3D(target.container, target.ageDays);
+          }
+        })
+        .catch(() => {
+          if (container.isConnected) {
+            container.innerHTML =
+              '<div class="baby3d-loading" style="display:flex;align-items:center;justify-content:center;height:100%;min-height:240px;color:var(--text-secondary);font-size:0.84rem;text-align:center;padding:16px;">Modelo 3D no disponible sin conexión</div>';
+          }
+        });
+      return stage;
+    }
 
     // Si ya está montado en este contenedor, actualizar escala o reconstruir si cambió etapa
     if (ctx3d && ctx3d.container === container) {
@@ -852,6 +907,15 @@
     window.addEventListener('mouseup', onUp);
     window.addEventListener('touchend', onUp);
 
+    const cleanupListeners = () => {
+      renderer.domElement.removeEventListener('mousedown', onDown);
+      renderer.domElement.removeEventListener('touchstart', onDown);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('touchmove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('touchend', onUp);
+    };
+
     const resizeObserver =
       typeof ResizeObserver === 'function'
         ? new ResizeObserver(() => syncRendererSize())
@@ -870,6 +934,7 @@
       parts: built.parts,
       stage,
       resizeObserver,
+      cleanupListeners,
       lastW: initW,
       lastH: initH,
       bounceImpulse: 0,

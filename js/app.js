@@ -30,6 +30,9 @@
     getCurrentAccessToken,
     clearSession,
     fetchAllSharedData,
+    fetchPartialSharedData,
+    loadSharedDataCache,
+    clearSharedDataCache,
     insertLog,
     updateLog,
     deleteLog,
@@ -446,18 +449,48 @@
       .replace(/'/g, '&#39;');
   }
 
-  function showToast(message) {
+  function showToast(message, options = {}) {
     const container = $('toast-container');
+    if (!container) return;
     const el = document.createElement('div');
     el.className = 'toast';
-    el.textContent = message;
-    container.appendChild(el);
-    setTimeout(() => {
+
+    const textSpan = document.createElement('span');
+    textSpan.className = 'toast-text';
+    textSpan.textContent = message;
+    el.appendChild(textSpan);
+
+    let dismissed = false;
+    const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
       el.style.opacity = '0';
       el.style.transform = 'translateY(6px)';
       el.style.transition = 'opacity 0.22s, transform 0.22s';
       setTimeout(() => el.remove(), 230);
-    }, 2800);
+    };
+
+    const hasAction = Boolean(options && options.actionLabel && typeof options.onAction === 'function');
+    if (hasAction) {
+      el.classList.add('toast-with-action');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-action-btn';
+      btn.textContent = options.actionLabel;
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          await options.onAction();
+        } finally {
+          dismiss();
+        }
+      });
+      el.appendChild(btn);
+    }
+
+    container.appendChild(el);
+    const duration = Number(options?.duration) || (hasAction ? 5200 : 2800);
+    setTimeout(dismiss, duration);
   }
 
   function setSyncStatus(text) {
@@ -489,10 +522,25 @@
     $('theme-icon-sun')?.classList.toggle('hidden', !isNight);
   }
 
-  async function refreshFromCloud(silent = false) {
+  async function refreshFromCloud(silent = false, changedTables = null) {
     if (!state.user) return;
+    const isPartial = Array.isArray(changedTables) && changedTables.length > 0 && Boolean(state.data);
     if (!silent) setSyncStatus('Sincronizando...');
     try {
+      if (isPartial) {
+        const tableSet = new Set(changedTables);
+        const needCaregivers = state.user.role === 'admin' && tableSet.has('caregivers');
+        const [sharedData, caregivers] = await Promise.all([
+          fetchPartialSharedData(state.data, changedTables),
+          needCaregivers ? listCaregivers() : Promise.resolve(state.caregivers),
+        ]);
+        state.data = sharedData;
+        if (needCaregivers) state.caregivers = caregivers;
+        setSyncStatus('Sincronizado');
+        renderAll();
+        return;
+      }
+
       const [sharedData, caregivers, driveStatus] = await Promise.all([
         fetchAllSharedData(),
         state.user.role === 'admin' ? listCaregivers() : Promise.resolve(state.caregivers),
@@ -500,7 +548,7 @@
       ]);
       // Extender automáticamente indicaciones permanentes si quedan menos de 3 días generados
       const didExtend = await extendPermanentSchedules(sharedData.schedules).catch(() => false);
-      state.data = didExtend ? await fetchAllSharedData() : sharedData;
+      state.data = didExtend ? await fetchPartialSharedData(sharedData, ['care_schedules', 'care_doses']) : sharedData;
       state.driveStatus = driveStatus || { configured: false, folderUrl: '' };
       if (state.user.role === 'admin') {
         state.caregivers = caregivers;
@@ -508,6 +556,16 @@
       setSyncStatus('Sincronizado');
       renderAll();
     } catch (err) {
+      if (!state.data) {
+        const cached = loadSharedDataCache();
+        if (cached) {
+          state.data = cached;
+          setSyncStatus('Sin conexión (caché)');
+          renderAll();
+          if (!silent) showToast('Mostrando datos guardados sin conexión');
+          return;
+        }
+      }
       setSyncStatus('Sin conexión');
       if (!silent) showToast(err.message || 'Error al sincronizar');
     }
@@ -516,7 +574,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=20261226-22');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=20261228-1');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -962,6 +1020,13 @@
     $('app-screen').classList.remove('hidden');
 
     initScheduleFormDefaults();
+    // Pintado instantáneo desde caché local mientras llega la sincronización con Supabase
+    const cachedSnapshot = loadSharedDataCache();
+    if (cachedSnapshot && !state.data) {
+      state.data = cachedSnapshot;
+      setSyncStatus('Actualizando...');
+      renderAll();
+    }
     await refreshFromCloud(false);
     await syncAuthToServiceWorker();
     syncPushSubscriptionStatus();
@@ -970,9 +1035,10 @@
     renderNotificationStatus();
     switchTab('dashboard');
 
-    // Procesar si la app se abrió desde una notificación
+    // Procesar si la app se abrió desde una notificación o acceso directo (PWA shortcut)
     const urlParams = new URLSearchParams(window.location.search);
     const completeActionType = urlParams.get('actionType');
+    const quickAction = urlParams.get('quickAction');
     if (completeActionType) {
       await completeAlertByPayload({
         actionType: completeActionType,
@@ -984,15 +1050,31 @@
     } else if (urlParams.get('openAlerts') === '1') {
       showLoginAlerts = true;
       window.history.replaceState({}, '', window.location.pathname);
+    } else if (quickAction && ['feeding', 'diaper', 'sleep', 'health'].includes(quickAction)) {
+      window.history.replaceState({}, '', window.location.pathname);
+      setTimeout(() => openLogModal(quickAction), 120);
     }
 
     if (state.unsubscribeRealtime) {
       state.unsubscribeRealtime();
       state.unsubscribeRealtime = null;
     }
-    state.unsubscribeRealtime = subscribeSharedChanges(() => {
-      refreshFromCloud(true);
+    state.unsubscribeRealtime = subscribeSharedChanges((changedTables) => {
+      refreshFromCloud(true, changedTables);
     });
+
+    if (!state.networkListenersBound) {
+      state.networkListenersBound = true;
+      window.addEventListener('online', () => {
+        if (!state.user) return;
+        setSyncStatus('Reconectando...');
+        refreshFromCloud(true);
+      });
+      window.addEventListener('offline', () => {
+        if (!state.user) return;
+        setSyncStatus('Sin conexión');
+      });
+    }
 
     if (state.clockTimer) clearInterval(state.clockTimer);
     state.clockTimer = setInterval(() => {
@@ -1029,6 +1111,7 @@
     }
     await clearAuthInServiceWorker();
     await clearSession();
+    clearSharedDataCache();
     state.user = null;
     state.data = null;
     state.caregivers = [];
@@ -3962,13 +4045,24 @@
           });
         }
         closeLogModal();
-        await refreshFromCloud(true);
+        await refreshFromCloud(true, ['care_logs', 'elian_settings']);
+        const createdIdForUndo = !ctx.editLogId && mediaItems.length === 0 ? targetId : null;
         showToast(
           ctx.editLogId
             ? 'Alimentación actualizada'
             : mediaItems.length > 0
             ? `Alimentación y ${mediaItems.length} archivo(s) guardados`
-            : 'Alimentación registrada'
+            : 'Alimentación registrada',
+          createdIdForUndo
+            ? {
+                actionLabel: 'Deshacer',
+                onAction: async () => {
+                  await deleteLog(createdIdForUndo);
+                  await refreshFromCloud(true, ['care_logs']);
+                  showToast('Registro deshecho');
+                },
+              }
+            : undefined
         );
       } else if (ctx.kind === 'health') {
         const rawTemp = $('modal-temp-c')?.value;
@@ -5229,6 +5323,9 @@
         renderPediatricReport();
       });
     });
+    $('btn-print-pediatric-report')?.addEventListener('click', () => {
+      window.print();
+    });
     $('btn-copy-pediatric-report')?.addEventListener('click', async () => {
       const text = state.lastReportText || '';
       if (!text) return;
@@ -6128,8 +6225,37 @@
               }
               await upsertDailyRoutine(dk, r);
             }
-            await refreshFromCloud(true);
-            showToast('Registro eliminado');
+            await refreshFromCloud(true, ['care_logs', 'daily_routines']);
+            const deletedSnapshot = { ...targetLog };
+            showToast('Registro eliminado', {
+              actionLabel: 'Deshacer',
+              onAction: async () => {
+                await insertLog(
+                  {
+                    type: deletedSnapshot.type,
+                    subType: deletedSnapshot.subType || null,
+                    breastSide: deletedSnapshot.breastSide || null,
+                    amount: deletedSnapshot.amount || '',
+                    burp: deletedSnapshot.burp ?? null,
+                    gas: deletedSnapshot.gas ?? null,
+                    diaperKind: deletedSnapshot.diaperKind || null,
+                    diaperColor: deletedSnapshot.diaperColor || null,
+                    diaperTexture: deletedSnapshot.diaperTexture || null,
+                    sleepDurationMin: deletedSnapshot.sleepDurationMin ?? null,
+                    tummyDurationMin: deletedSnapshot.tummyDurationMin ?? null,
+                    temperatureC: deletedSnapshot.temperatureC ?? null,
+                    symptoms: deletedSnapshot.symptoms || [],
+                    routineType: deletedSnapshot.routineType || null,
+                    timestamp: deletedSnapshot.timestamp,
+                    note: deletedSnapshot.note || '',
+                    caregiver: deletedSnapshot.caregiver || state.user.name,
+                  },
+                  state.user.id
+                );
+                await refreshFromCloud(true, ['care_logs', 'daily_routines']);
+                showToast('Registro restaurado');
+              },
+            });
           } catch (err) {
             showToast(err.message);
           }

@@ -9,10 +9,47 @@
   const SUPABASE_URL = 'https://eusrnvgokdhmmuahzcet.supabase.co';
   const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_zYyrows72Inz4KJnURnQyw_kkLVPi0m';
   const THEME_KEY = 'elian_theme_v2';
+  const SHARED_CACHE_KEY = 'elian_shared_cache_v1';
 
   const BABY_PROFILE = Object.freeze({
     name: 'Elian',
   });
+
+  function saveSharedDataCache(data) {
+    if (!data || typeof data !== 'object') return;
+    try {
+      const compact = {
+        ...data,
+        // Omitir thumbnails base64 en caché local para no saturar cuota de localStorage
+        photos: Array.isArray(data.photos)
+          ? data.photos.map((p) => ({ ...p, thumbDataUrl: '' }))
+          : [],
+        _cachedAt: Date.now(),
+      };
+      localStorage.setItem(SHARED_CACHE_KEY, JSON.stringify(compact));
+    } catch {
+      // Ignorar si localStorage está lleno o restringido
+    }
+  }
+
+  function loadSharedDataCache() {
+    try {
+      const raw = localStorage.getItem(SHARED_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && Array.isArray(parsed.logs) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function clearSharedDataCache() {
+    try {
+      localStorage.removeItem(SHARED_CACHE_KEY);
+    } catch {
+      // ignorar
+    }
+  }
 
   let client = null;
 
@@ -415,7 +452,7 @@
       supplies.formulas[0].active = true;
     }
 
-    return {
+    const result = {
       baby: BABY_PROFILE.name,
       logs: mappedLogs,
       dailyRoutine,
@@ -440,6 +477,360 @@
         supplies,
       },
     };
+    saveSharedDataCache(result);
+    return result;
+  }
+
+  // Refresco granular: solo vuelve a consultar las tablas que cambiaron en Realtime
+  async function fetchPartialSharedData(currentData, tables = []) {
+    if (!currentData || !Array.isArray(tables) || tables.length === 0) {
+      return fetchAllSharedData();
+    }
+    const set = new Set(tables);
+    const sb = getClient();
+    const next = { ...currentData };
+    const tasks = [];
+
+    const needLogsOrRoutine = set.has('care_logs') || set.has('daily_routines');
+    if (needLogsOrRoutine) {
+      tasks.push(
+        Promise.all([
+          set.has('care_logs')
+            ? sb.from('care_logs').select('*').order('occurred_at', { ascending: false }).limit(500)
+            : Promise.resolve(null),
+          set.has('daily_routines') ? sb.from('daily_routines').select('*') : Promise.resolve(null),
+        ]).then(([logsRes, routinesRes]) => {
+          if (logsRes?.error) throw new Error(logsRes.error.message);
+          if (routinesRes?.error) throw new Error(routinesRes.error.message);
+          if (logsRes) next.logs = (logsRes.data || []).map(mapLogRow);
+          let dailyRoutine = next.dailyRoutine ? { ...next.dailyRoutine } : {};
+          if (routinesRes) {
+            dailyRoutine = {};
+            for (const r of routinesRes.data || []) {
+              dailyRoutine[r.date_key] = {
+                bath: {
+                  done: Boolean(r.bath_done),
+                  timestamp: r.bath_at || null,
+                  note: r.bath_note || '',
+                },
+                hygiene: {
+                  done: Boolean(r.hygiene_done),
+                  timestamp: r.hygiene_at || null,
+                  note: r.hygiene_note || '',
+                  items: {
+                    face: false,
+                    clothes: false,
+                    cream: false,
+                    nose: false,
+                    nails: false,
+                    ...(r.hygiene_items || {}),
+                  },
+                },
+              };
+            }
+          }
+          const { getDateKey } = CB.schedule;
+          for (const log of next.logs || []) {
+            if (log.type === 'routine' && (log.routineType === 'bath' || log.routineType === 'hygiene')) {
+              const dk = getDateKey(log.timestamp);
+              if (!dailyRoutine[dk]) dailyRoutine[dk] = defaultRoutineForDay();
+              const slot = dailyRoutine[dk][log.routineType];
+              if (!slot.done || !slot.timestamp) {
+                slot.done = true;
+                slot.timestamp = log.timestamp;
+                slot.note = log.note || slot.note || '';
+              }
+            }
+          }
+          next.dailyRoutine = dailyRoutine;
+        })
+      );
+    }
+
+    if (set.has('care_schedules') || set.has('care_doses')) {
+      tasks.push(
+        Promise.all([
+          sb.from('care_schedules').select('*').order('created_at', { ascending: false }),
+          sb.from('care_doses').select('*').order('dose_index', { ascending: true }),
+        ]).then(([schedsRes, dosesRes]) => {
+          if (schedsRes.error) throw new Error(schedsRes.error.message);
+          if (dosesRes.error) throw new Error(dosesRes.error.message);
+          const dosesBySched = {};
+          for (const d of dosesRes.data || []) {
+            if (!dosesBySched[d.schedule_id]) dosesBySched[d.schedule_id] = [];
+            dosesBySched[d.schedule_id].push({
+              id: d.id,
+              index: d.dose_index,
+              scheduledISO: d.scheduled_at,
+              status: d.status,
+              actualISO: d.actual_at || null,
+              caregiver: d.caregiver_name || null,
+            });
+          }
+          next.schedules = (schedsRes.data || []).map((s) => ({
+            id: s.id,
+            name: s.name,
+            category: s.category,
+            dosage: s.dosage || '',
+            intervalHours: Number(s.interval_hours),
+            startISO: s.start_at,
+            durationMode: s.duration_mode,
+            durationValue: Number(s.duration_value),
+            notes: s.notes || '',
+            createdBy: s.created_by_name || '',
+            notifyOffsets: Array.isArray(s.notify_offsets) ? s.notify_offsets.map(Number) : [30, 0],
+            doses: dosesBySched[s.id] || [],
+          }));
+        })
+      );
+    }
+
+    if (set.has('elian_photos')) {
+      tasks.push(
+        sb
+          .from('elian_photos')
+          .select('*')
+          .order('taken_at', { ascending: false })
+          .limit(300)
+          .then((photosRes) => {
+            if (photosRes.error) throw new Error(photosRes.error.message);
+            next.photos = (photosRes.data || []).map((p) => ({
+              id: p.id,
+              logId: p.log_id || null,
+              category: p.category || 'recuerdo',
+              caption: p.caption || '',
+              mediaType: p.media_type === 'video' ? 'video' : 'photo',
+              mimeType: p.mime_type || 'image/jpeg',
+              storagePath: p.storage_path || null,
+              durationSeconds: p.duration_seconds != null ? Number(p.duration_seconds) : null,
+              fileSize: p.file_size != null ? Number(p.file_size) : null,
+              driveFileId: p.drive_file_id || null,
+              fileName: p.drive_file_name || '',
+              webViewLink: p.drive_web_url || '',
+              thumbDataUrl: p.thumb_data_url || '',
+              reactions: p.reactions && typeof p.reactions === 'object' ? p.reactions : {},
+              takenAt: p.taken_at,
+              caregiver: p.caregiver_name || '',
+            }));
+          })
+      );
+    }
+
+    if (set.has('photo_comments')) {
+      tasks.push(
+        sb
+          .from('photo_comments')
+          .select('*')
+          .order('created_at', { ascending: true })
+          .limit(500)
+          .then((photoCommentsRes) => {
+            if (photoCommentsRes.error) throw new Error(photoCommentsRes.error.message);
+            const photoCommentsByPhoto = {};
+            for (const pc of photoCommentsRes.data || []) {
+              if (!photoCommentsByPhoto[pc.photo_id]) photoCommentsByPhoto[pc.photo_id] = [];
+              photoCommentsByPhoto[pc.photo_id].push({
+                id: pc.id,
+                photoId: pc.photo_id,
+                comment: pc.comment,
+                authorName: pc.author_name || 'Familiar',
+                createdAt: pc.created_at,
+              });
+            }
+            next.photoCommentsByPhoto = photoCommentsByPhoto;
+          })
+      );
+    }
+
+    if (set.has('shared_notes')) {
+      tasks.push(
+        sb
+          .from('shared_notes')
+          .select('*')
+          .order('done', { ascending: true })
+          .order('pinned', { ascending: false })
+          .order('updated_at', { ascending: false })
+          .limit(200)
+          .then((notesRes) => {
+            if (notesRes.error) throw new Error(notesRes.error.message);
+            next.notes = (notesRes.data || []).map((n) => ({
+              id: n.id,
+              content: n.content,
+              category: n.category || 'recordatorio',
+              pinned: Boolean(n.pinned),
+              done: Boolean(n.done),
+              authorName: n.author_name || '',
+              updatedByName: n.updated_by_name || '',
+              createdAt: n.created_at,
+              updatedAt: n.updated_at,
+            }));
+          })
+      );
+    }
+
+    if (set.has('growth_records')) {
+      tasks.push(
+        sb
+          .from('growth_records')
+          .select('*')
+          .order('measured_at', { ascending: false })
+          .limit(100)
+          .then((growthRes) => {
+            if (growthRes.error) throw new Error(growthRes.error.message);
+            next.growth = (growthRes.data || []).map((g) => ({
+              id: g.id,
+              measuredAt: g.measured_at,
+              weightKg: g.weight_kg != null ? Number(g.weight_kg) : null,
+              heightCm: g.height_cm != null ? Number(g.height_cm) : null,
+              headCm: g.head_cm != null ? Number(g.head_cm) : null,
+              note: g.note || '',
+              caregiver: g.caregiver_name || '',
+            }));
+          })
+      );
+    }
+
+    if (set.has('baby_milestones')) {
+      tasks.push(
+        sb
+          .from('baby_milestones')
+          .select('*')
+          .order('id', { ascending: true })
+          .then((milestonesRes) => {
+            if (milestonesRes.error) throw new Error(milestonesRes.error.message);
+            next.milestones = (milestonesRes.data || []).map((m) => ({
+              id: m.id,
+              key: m.milestone_key,
+              title: m.title,
+              ageRange: m.age_range || '',
+              achieved: Boolean(m.achieved),
+              achievedAt: m.achieved_at || null,
+              note: m.note || '',
+              caregiver: m.caregiver_name || '',
+            }));
+          })
+      );
+    }
+
+    if (set.has('baby_checkups')) {
+      tasks.push(
+        sb
+          .from('baby_checkups')
+          .select('*')
+          .order('target_days', { ascending: true })
+          .then((checkupsRes) => {
+            if (checkupsRes.error) throw new Error(checkupsRes.error.message);
+            next.checkups = (checkupsRes.data || []).map((c) => ({
+              id: c.id,
+              key: c.checkup_key,
+              title: c.title,
+              category: c.category || 'control',
+              targetAgeLabel: c.target_age_label || '',
+              targetDays: Number(c.target_days || 0),
+              description: c.description || '',
+              done: Boolean(c.done),
+              doneDate: c.done_date || null,
+              note: c.note || '',
+              caregiver: c.caregiver_name || '',
+            }));
+          })
+      );
+    }
+
+    if (set.has('baby_teeth')) {
+      tasks.push(
+        sb
+          .from('baby_teeth')
+          .select('*')
+          .order('arch', { ascending: false })
+          .order('position_index', { ascending: true })
+          .then((teethRes) => {
+            if (teethRes.error) throw new Error(teethRes.error.message);
+            next.teeth = (teethRes.data || []).map((t) => ({
+              id: t.id,
+              code: t.tooth_code,
+              arch: t.arch,
+              positionIndex: Number(t.position_index),
+              name: t.name,
+              typicalAge: t.typical_age || '',
+              erupted: Boolean(t.erupted),
+              eruptedAt: t.erupted_at || null,
+              note: t.note || '',
+              caregiver: t.caregiver_name || '',
+            }));
+          })
+      );
+    }
+
+    if (set.has('elian_settings')) {
+      tasks.push(
+        sb
+          .from('elian_settings')
+          .select('*')
+          .eq('id', 1)
+          .maybeSingle()
+          .then((settingsRes) => {
+            if (settingsRes.error) throw new Error(settingsRes.error.message);
+            const st = settingsRes.data || {};
+            const rawSupplies = st.supplies && typeof st.supplies === 'object' ? st.supplies : {};
+            const normalizeDiaperItem = (d, idx) => ({
+              id: String(d.id || `dip_${idx + 1}`),
+              brand: String(d.brand || '').trim(),
+              size: String(d.size || 'RN').trim() || 'RN',
+              openCount: Math.max(0, Math.round(Number(d.openCount ?? 0))),
+              closedPacks: Math.max(0, Math.round(Number(d.closedPacks ?? 0))),
+              packSize: Math.max(1, Math.round(Number(d.packSize || 40))),
+              lowThreshold: Math.max(1, Math.round(Number(d.lowThreshold || 15))),
+            });
+            const normalizeWipesItem = (w, idx) => ({
+              id: String(w.id || `wip_${idx + 1}`),
+              brand: String(w.brand || '').trim(),
+              openCount: Math.max(0, Math.round(Number(w.openCount ?? 0))),
+              closedPacks: Math.max(0, Math.round(Number(w.closedPacks ?? 0))),
+              packSize: Math.max(1, Math.round(Number(w.packSize || 60))),
+              lowThreshold: Math.max(1, Math.round(Number(w.lowThreshold || 20))),
+            });
+            const normalizeFormulaItem = (f, idx) => ({
+              id: String(f.id || `frm_${idx + 1}`),
+              brand: String(f.brand || 'Fórmula').trim() || 'Fórmula',
+              openRemainingGr: Math.max(0, Math.round(Number(f.openRemainingGr ?? 0) * 10) / 10),
+              closedCans: Math.max(0, Math.round(Number(f.closedCans ?? 0))),
+              canGrams: Math.max(50, Math.round(Number(f.canGrams || 400))),
+              scoopGrams: Math.max(0.5, Math.round(Number(f.scoopGrams || 8.8) * 10) / 10),
+              scoopYieldMl: Math.max(10, Math.round(Number(f.scoopYieldMl || 60))),
+              lowThresholdGr: Math.max(10, Math.round(Number(f.lowThresholdGr ?? 100))),
+              instructions: String(f.instructions || '').trim(),
+              active: Boolean(f.active),
+            });
+            const supplies = {
+              version: 2,
+              diapers: Array.isArray(rawSupplies.diapers) ? rawSupplies.diapers.map(normalizeDiaperItem) : [],
+              wipes: Array.isArray(rawSupplies.wipes) ? rawSupplies.wipes.map(normalizeWipesItem) : [],
+              formulas: Array.isArray(rawSupplies.formulas) ? rawSupplies.formulas.map(normalizeFormulaItem) : [],
+            };
+            if (supplies.formulas.length > 0 && !supplies.formulas.some((f) => f.active)) {
+              supplies.formulas[0].active = true;
+            }
+            next.settings = {
+              feedReminderEnabled: st.feed_reminder_enabled !== undefined ? Boolean(st.feed_reminder_enabled) : true,
+              feedReminderLabel: st.feed_reminder_label || 'tomar leche',
+              feedReminderHours: Number(st.feed_reminder_hours || 3),
+              alertWindowMinutes: Number(st.alert_window_minutes || 60),
+              feedNotifyOffsets: Array.isArray(st.feed_notify_offsets) ? st.feed_notify_offsets.map(Number) : [60, 30, 0],
+              fixedReminders: Array.isArray(st.fixed_reminders) ? st.fixed_reminders : [],
+              babyBirthDate: st.baby_birth_date || null,
+              activeTimers: st.active_timers && typeof st.active_timers === 'object' ? st.active_timers : {},
+              lastBreastSide: st.last_breast_side || null,
+              supplies,
+            };
+          })
+      );
+    }
+
+    if (tasks.length > 0) {
+      await Promise.all(tasks);
+      saveSharedDataCache(next);
+    }
+    return next;
   }
 
   // ==========================================================================
@@ -863,32 +1254,37 @@
   function subscribeSharedChanges(onChange) {
     const sb = getClient();
     let timer = null;
-    const trigger = () => {
+    const pendingTables = new Set();
+    const triggerFor = (tableName) => () => {
+      pendingTables.add(tableName);
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
-        onChange();
+        const changed = Array.from(pendingTables);
+        pendingTables.clear();
+        onChange(changed);
       }, 280);
     };
 
     const channel = sb
       .channel('elian-shared-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'care_logs' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_routines' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'care_schedules' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'care_doses' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'elian_settings' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'caregivers' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'elian_photos' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'shared_notes' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'growth_records' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_milestones' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_checkups' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'photo_comments' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_teeth' }, trigger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'care_logs' }, triggerFor('care_logs'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_routines' }, triggerFor('daily_routines'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'care_schedules' }, triggerFor('care_schedules'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'care_doses' }, triggerFor('care_doses'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'elian_settings' }, triggerFor('elian_settings'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'caregivers' }, triggerFor('caregivers'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'elian_photos' }, triggerFor('elian_photos'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'shared_notes' }, triggerFor('shared_notes'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'growth_records' }, triggerFor('growth_records'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_milestones' }, triggerFor('baby_milestones'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_checkups' }, triggerFor('baby_checkups'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'photo_comments' }, triggerFor('photo_comments'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_teeth' }, triggerFor('baby_teeth'))
       .subscribe();
 
     return () => {
       if (timer) clearTimeout(timer);
+      pendingTables.clear();
       sb.removeChannel(channel);
     };
   }
@@ -1478,6 +1874,9 @@
     getCurrentAccessToken,
     clearSession,
     fetchAllSharedData,
+    fetchPartialSharedData,
+    loadSharedDataCache,
+    clearSharedDataCache,
     insertLog,
     updateLog,
     deleteLog,

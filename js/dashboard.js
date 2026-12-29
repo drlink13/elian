@@ -32,7 +32,7 @@
     }
     Array.from(group.children).forEach((btn,i) => btn.setAttribute('aria-pressed', String(i === index)));
   }
-  function studio({data, open, add, simulate}) {
+  function studio({data, add, simulate}) {
     const field = byId('measure-field'), date = byId('measure-date');
     let rows = [], selected = null;
     const day = value => {
@@ -87,18 +87,12 @@
     byId('mode-avatar').onclick=()=>mode(false);
     byId('mode-records').onclick=()=>mode(true);
     byId('measure-add').onclick=add;
-    byId('open-studio').onclick=open;
+
     field.onchange=()=>{selected=null;draw();};
     date.onchange=()=>pick(date.selectedIndex);
     byId('measure-prev').onclick=()=>pick(date.selectedIndex-1);
     byId('measure-next').onclick=()=>pick(date.selectedIndex+1);
-    const spin=document.querySelector('[data-camera="orbit"]');
-    document.querySelectorAll('[data-camera]').forEach(button=>button.onclick=()=>{
-      const active=CB.baby3d.view(button.dataset.camera);
-      spin.setAttribute('aria-pressed',String(Boolean(active)));
-    });
-    byId('baby3d-stage').addEventListener('pointerdown',()=>spin.setAttribute('aria-pressed','false'));
-    return ()=>{ if(!byId('measure-studio').hidden) draw(); };
+    return ()=> { if(!byId('measure-studio').hidden) draw(); };
   }
   CB.dashboard = { render, showStage, studio };
 })(window.CuidadoBebe);

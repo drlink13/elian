@@ -523,7 +523,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=a2ce054f3ce794ad');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=fa76c5e820c6fbc0');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -5344,7 +5344,7 @@
     });
     refreshStudio = CB.dashboard.studio({
       data: () => state.data,
-      open: () => switchTab('control'),
+
       add: () => openLogModal('growth'),
       simulate: days => { state.baby3dSimulatedDays = days; renderControlElian(); }
     });

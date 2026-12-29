@@ -408,6 +408,100 @@
     };
 
     // ======================== CABEZA ESCULPIDA ========================
+    if (stage.swaddled) {
+      cloudBase.visible = shadowPlane.visible = false;
+      const head = parts.headGroup, wrap = parts.torsoGroup;
+      baby.add(head,wrap);
+      baby.rotation.z = -.23;
+      head.position.set(0,.48,.05);
+      wrap.position.y = -.46;
+      const fabric = skySwaddleMat.clone();
+      fabric.color.set(0xb1d2e3);
+      const ivory = fabric.clone();
+      ivory.map = null;
+      ivory.color.set(0xffebcd);
+      const velvet = new THREE.MeshStandardMaterial({color:0x513228,roughness:.85});
+      function mesh(parent,geo,mat,x=0,y=0,z=0) {
+        const obj = new THREE.Mesh(geo,mat);
+        obj.position.set(x,y,z);
+        parent.add(obj);
+        return obj;
+      }
+      function oval(parent,mat,x,y,z,a,b,c){
+        const obj = mesh(parent,new THREE.SphereGeometry(1,32,24),mat,x,y,z);
+        obj.scale.set(a,b,c);
+        return obj;
+      }
+      function line(parent,mat,r,points){
+        const curve = new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
+        return mesh(parent,new THREE.TubeGeometry(curve,36,r,8,false),mat);
+      }
+      // Continuous face with diffuse cheek colour, sculpted nose and chin.
+      const face = new THREE.SphereGeometry(1,112,88);
+      const v = face.attributes.position, colors=[];
+      const base = new THREE.Color(0xffceb1), blush = new THREE.Color(0xe88172);
+      for(let i=0;i<v.count;i++){
+        const x=v.getX(i), y=v.getY(i), z=v.getZ(i);
+        const cheek = Math.exp(-((Math.abs(x)-.51)**2 + (y+.26)**2)*17)*Math.max(0,z);
+        const nose = .055*Math.exp(-((x*8)**2+((y+.205)*9)**2))*Math.max(0,z);
+        v.setXYZ(i,x*(.55+.022*cheek),y*.55,z*.526+.038*cheek+nose);
+        colors.push(...base.clone().lerp(blush,cheek*.6+nose*4).toArray());
+      }
+      face.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+      face.computeVertexNormals();
+      mesh(head,face,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.74}));
+      for(const side of [-1,1]){
+        oval(head,skinMat,side*.527,-.07,0,.078,.11,.074);
+        const arc = (h,bend,mat,r) => line(head,mat,r,Array.from({length:17},(_,i)=>{
+          const t=i/8-1,x=.2+.093*t,y=h+bend*(1-t*t);
+          return [side*x,y,.526*Math.sqrt(1-(x/.55)**2-(y/.55)**2)+.013];
+        }));
+        arc(-.026,-.032,velvet,.011);
+        arc(.067,.021,hairMat,.007);
+        oval(head,ivory,side*.323,.48,-.04,.145,.147,.106);
+        oval(head,fabric,side*.323,.487,.018,.099,.102,.066);
+      }
+      line(head,lipMat,.011,[[-.07,-.195,.489],[0,-.215,.49],[.07,-.195,.489]]);
+      const hat = mesh(head,new THREE.SphereGeometry(.606,72,44,0,Math.PI*2,0,1.36),fabric,0,.01,-.015);
+      hat.scale.y=.96;
+      const brim=mesh(head,new THREE.TorusGeometry(.552,.069,18,90),ivory,0,.16,-.009);
+      brim.rotation.x=Math.PI/2;
+      for(let i=0;i<100;i++){
+        const a=i*Math.PI/50;
+        const rib=oval(head,ivory,.557*Math.sin(a),.16,.557*Math.cos(a)-.009,.014,.072,.069);
+        rib.rotation.y=a;
+      }
+      // Tailored blanket with overlapping curved panels following the swaddle.
+      const radius = y=>.5*Math.sqrt(Math.max(0,1-(y/.774)**2))*(1+.23*y);
+      const collar=mesh(wrap,new THREE.TorusGeometry(.403,.081,16,72),ivory,0,.443,0);
+      collar.scale.y=.86;
+      collar.rotation.x=Math.PI/2;
+      const blanket=new THREE.PlaneGeometry(1,1,144,124), coords=blanket.attributes.position;
+      const seams=[[],[]];
+      function drape(a,y){
+        const front=Math.max(0,Math.cos(a*.76));
+        const left=.265+.29*Math.sin(a)-y, right=.092-.36*Math.sin(a)-y;
+        const fold=d=>Math.exp(-((d/.077)**2))*.035+.017*Math.sin(20*d)*Math.exp(-((d/.26)**2));
+        const r=radius(y)+front*(fold(right)+fold(left)*THREE.MathUtils.smoothstep(-right,0,.08));
+        return [r*Math.sin(a),y,r*.86*Math.cos(a)];
+      }
+      for(let i=0;i<coords.count;i++){
+        const a=coords.getX(i)*Math.PI*2, y=coords.getY(i)*1.548;
+        coords.setXYZ(i,...drape(a,y));
+      }
+      blanket.computeVertexNormals();
+      mesh(wrap,blanket,fabric);
+      for(let i=0;i<=72;i++){
+        const a=i/72*3.6-1.8;
+        if(a>-.265) seams[0].push(drape(a,.265+.29*Math.sin(a)));
+        seams[1].push(drape(a,.092-.36*Math.sin(a)));
+      }
+      for(const seam of seams) line(wrap,ivory,.014,seam);
+      const emblem=mesh(wrap,createFivePointStarGeometry(THREE,.082,.043,.009),goldMat,-.115,-.12,.436);
+      emblem.rotation.y=-.25;
+      emblem.rotation.z=.22;
+      return {root,parts};
+    }
     const hr = 0.56 * stage.headRatio;
 
     // Cráneo principal suave + mofletitos inferiores redondeados (forma real de bebé)
@@ -557,39 +651,7 @@
     parts.headGroup.add(hairGroup);
 
     // ======================== CUERPO POR ETAPA ========================
-    if (stage.swaddled) {
-      // Etapa 0 (Recién nacido 4 días): Arrullo tejido celeste #B7DFF2 con pliegues cruzados y estrellitas #BFA57A
-      const cocoon = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.58, 20, 32), skySwaddleMat);
-      cocoon.scale.set(1.04, 1.0, 0.9);
-      parts.torsoGroup.add(cocoon);
-
-      // Pliegues cruzados del arrullo (efecto mantita envuelta real)
-      const foldLeft = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.078, 14, 32, Math.PI * 1.15), skySwaddleMat);
-      foldLeft.position.set(-0.04, 0.22, 0.04);
-      foldLeft.rotation.set(Math.PI / 2 - 0.35, 0.25, -0.35);
-      parts.torsoGroup.add(foldLeft);
-
-      const foldRight = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.072, 14, 32, Math.PI * 1.15), skySwaddleMat);
-      foldRight.position.set(0.04, 0.06, 0.06);
-      foldRight.rotation.set(Math.PI / 2 - 0.28, -0.25, 0.42);
-      parts.torsoGroup.add(foldRight);
-
-      // Borde crema mullido en el cuello
-      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.075, 14, 28), creamMat);
-      collar.rotation.x = Math.PI / 2 - 0.14;
-      collar.position.set(0, 0.45, 0.05);
-      parts.torsoGroup.add(collar);
-
-      // Estrellita dorada en el pecho del arrullo
-      const chestStar = new THREE.Mesh(createFivePointStarGeometry(THREE, 0.09, 0.042, 0.025), goldMat);
-      chestStar.position.set(0.08, 0.18, 0.45);
-      chestStar.rotation.z = -0.18;
-      parts.torsoGroup.add(chestStar);
-
-      parts.torsoGroup.position.set(0, -0.35, 0);
-      parts.headGroup.position.set(0, 0.52, 0.04);
-      baby.add(parts.torsoGroup, parts.headGroup);
-    } else {
+    {
       // Etapas 1–4: Cuerpo completo articulado con ropa de la paleta (#3A7CA5, #B7DFF2, #BFA57A, #1A3D5A)
       const outfitMat =
         stage.index === 4
@@ -783,7 +845,7 @@
     img.src = './assets/baby3d/stage-' + ['0-newborn','1-infant','2-explorer','3-sitter','4-toddler'][stage.index] + '.jpg';
     img.alt = stage.name + ' · Vista previa sin 3D';
     container.replaceChildren(img);
-    document.querySelector('.view-controls').hidden = true;
+
     document.getElementById('baby3d-stage-sub').textContent = 'Vista previa estática · 3D no disponible';
     return stage;
   }
@@ -845,7 +907,7 @@
     let renderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' }); }
     catch { return preview(container,stage); }
-    document.querySelector('.view-controls').hidden = false;
+
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(initW, initH, true);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -872,7 +934,7 @@
 
     // Cache de texturas tejidas procedurales
     const texCache = {
-      skyKnit: createKnitTextures(THREE, '#b7dff2', 'rgba(58, 124, 165, 0.24)', '#bfa57a'),
+      skyKnit: createKnitTextures(THREE, '#b7dff2', 'rgba(58, 124, 165, 0.24)', null),
       ceruleanKnit: createKnitTextures(THREE, '#3a7ca5', 'rgba(26, 61, 90, 0.26)', null),
       navyKnit: createKnitTextures(THREE, '#1a3d5a', 'rgba(10, 28, 44, 0.34)', null),
       sandKnit: createKnitTextures(THREE, '#bfa57a', 'rgba(130, 104, 65, 0.24)', null),
@@ -891,10 +953,11 @@
     let lastX = 0;
     let lastY = 0;
 
-    let fixed = false, orbit = false;
+
+    let fixed = false;
     const onDown = (e) => {
       fixed = true;
-      orbit = false;
+
       isDragging = true;
       movedDist = 0;
       lastX = e.touches ? e.touches[0].clientX : e.clientX;
@@ -951,18 +1014,6 @@
       camera,
       renderer,
       texCache,
-      view(action) {
-        fixed = true;
-        orbit = action === 'orbit' && !orbit;
-        velY = 0;
-        if (action === 'front') { rotY = rotX = 0; camera.zoom = 1; fixed = false; }
-        if (action === 'side') rotY = Math.PI / 2;
-        if (action === 'back') rotY = Math.PI;
-        if (action === 'closer') camera.zoom = Math.min(1.65, camera.zoom + .15);
-        if (action === 'farther') camera.zoom = Math.max(.7, camera.zoom - .15);
-        camera.updateProjectionMatrix();
-        return orbit;
-      },
       babyRoot: built.root,
       parts: built.parts,
       stage,
@@ -993,7 +1044,7 @@
         velY *= 0.94;
         rotY += velY;
         rotX *= 0.92;
-        if (orbit) rotY += .018;
+
         if (!fixed && Math.abs(velY) < 0.0008) {
           const idleTarget = Math.sin(t * 0.55) * 0.28;
           rotY += (idleTarget - rotY) * 0.018;
@@ -1056,7 +1107,7 @@
   }
 
   CB.baby3d = {
-    view: action => ctx3d?.view(action),
+
     getGrowthStage,
     getWhoReferenceBoys,
     mountBaby3D,

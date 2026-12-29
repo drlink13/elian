@@ -11,11 +11,11 @@
   <meta name="apple-mobile-web-app-title" content="Elian" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-  <link rel="manifest" href="./manifest.json?v=a2ce054f3ce794ad" />
+  <link rel="manifest" href="./manifest.json?v=fa76c5e820c6fbc0" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,800;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=a2ce054f3ce794ad" />
+  <link rel="stylesheet" href="./styles.css?v=fa76c5e820c6fbc0" />
 </head>
 <body>
   <!-- ====================================================================
@@ -112,7 +112,7 @@
            ================================================================ -->
       <button id="pending-sync" type="button" hidden></button>
       <section id="tab-dashboard" class="tab-panel">
-        <div class="today-tools"><button data-quick="feeding">+ Comida</button><button data-quick="diaper">+ Pañal</button><button data-quick="sleep">+ Sueño</button><button id="open-studio">Control ›</button></div>
+        
         <section class="day-summary" aria-label="Resumen de hoy">
           <div><strong id="day-title">Hoy</strong><small id="day-last"></small></div>
           <div><span id="day-routine"></span><progress id="day-progress" max="2" value="0" aria-label="Rutinas de hoy"></progress></div>
@@ -393,9 +393,7 @@
           <div id="baby3d-stage" class="baby3d-stage" aria-label="Representación 3D animada de Elian"></div>
 
           <!-- Simulador de crecimiento (por defecto siempre en su edad real) -->
-          <div class="view-controls" aria-label="Cámara 3D">
-              <button data-camera="front">Inicio</button><button data-camera="side">Perfil</button><button data-camera="back">Espalda</button><button data-camera="orbit" aria-pressed="false">360°</button><button data-camera="farther" aria-label="Alejar">−</button><button data-camera="closer" aria-label="Acercar">+</button>
-          </div>
+          
           <div class="baby3d-sim-bar">
             <div class="baby3d-sim-labels">
               <span>Crecimiento en el tiempo</span>
@@ -1181,15 +1179,15 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script defer src="./js/schedule.js?v=a2ce054f3ce794ad"></script>
-  <script defer src="./js/notifications.js?v=a2ce054f3ce794ad"></script>
-  <script defer src="./js/inventory.js?v=a2ce054f3ce794ad"></script>
-  <script defer src="./js/outbox.js?v=a2ce054f3ce794ad"></script>
-  <script defer src="./js/dashboard.js?v=a2ce054f3ce794ad"></script>
-  <script defer src="./js/storage.js?v=a2ce054f3ce794ad"></script>
-  <script defer src="./js/charts.js?v=a2ce054f3ce794ad"></script>
-  <script defer src="./js/baby3d.js?v=a2ce054f3ce794ad"></script>
-  <script defer src="./js/whitenoise.js?v=a2ce054f3ce794ad"></script>
-  <script defer src="./js/app.js?v=a2ce054f3ce794ad"></script>
+  <script defer src="./js/schedule.js?v=fa76c5e820c6fbc0"></script>
+  <script defer src="./js/notifications.js?v=fa76c5e820c6fbc0"></script>
+  <script defer src="./js/inventory.js?v=fa76c5e820c6fbc0"></script>
+  <script defer src="./js/outbox.js?v=fa76c5e820c6fbc0"></script>
+  <script defer src="./js/dashboard.js?v=fa76c5e820c6fbc0"></script>
+  <script defer src="./js/storage.js?v=fa76c5e820c6fbc0"></script>
+  <script defer src="./js/charts.js?v=fa76c5e820c6fbc0"></script>
+  <script defer src="./js/baby3d.js?v=fa76c5e820c6fbc0"></script>
+  <script defer src="./js/whitenoise.js?v=fa76c5e820c6fbc0"></script>
+  <script defer src="./js/app.js?v=fa76c5e820c6fbc0"></script>
 </body>
 </html>

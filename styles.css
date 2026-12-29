@@ -4321,17 +4321,9 @@ button {
 .day-summary progress { display:block; width:88px; height:8px; margin-top:6px; accent-color:var(--accent); }
 #pending-sync { background:var(--accent-soft); cursor:pointer; font-weight:600; }
 #pending-sync[hidden] { display:none; }
-#growth-stages { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; margin:12px 0; }
-#growth-stages button {
-  background:var(--bg-surface); border:2px solid transparent; color:var(--text-secondary);
-  border-radius:12px; padding:3px 1px 6px; min-width:0; cursor:pointer; font-size:clamp(10px,2.6vw,12px);
-  transition:background-color .18s, border-color .18s;
-}
-#growth-stages img { width:100%; aspect-ratio:1; max-width:72px; object-fit:cover; display:block; margin:0 auto 4px; border-radius:9px; }
-#growth-stages button[aria-pressed=true] { border-color:var(--accent); background:var(--accent-soft); color:var(--text-primary); }
-#growth-stages button:focus-visible, #pending-sync:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+#pending-sync:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
 @media (prefers-reduced-motion:reduce) {
-  #growth-stages button, .tab-panel, .card, .alerts-banner { animation:none!important; transition:none!important; }
+  .tab-panel, .card, .alerts-banner { animation:none!important; transition:none!important; }
 }
 /* Control · Estudio */
 .studio-tabs,.studio-fields,#measure-nav {

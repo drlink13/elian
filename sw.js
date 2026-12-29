@@ -2,7 +2,7 @@
 const SUPABASE_URL = 'https://eusrnvgokdhmmuahzcet.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_zYyrows72Inz4KJnURnQyw_kkLVPi0m';
 const SW_AUTH_CACHE = 'elian-sw-auth-v1';
-const APP_SHELL_CACHE = 'elian-app-shell-vfa76c5e820c6fbc0';
+const APP_SHELL_CACHE = 'elian-app-shell-v45f4eefb85f9bc75';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
@@ -13,7 +13,7 @@ const APP_SHELL_ASSETS = [
   './js/inventory.js',
   './js/dashboard.js',
   './js/outbox.js',
-  ...['0-newborn','1-infant','2-explorer','3-sitter','4-toddler'].map(stage => './assets/baby3d/stage-' + stage + '.jpg'),
+
   './js/storage.js',
   './js/charts.js',
   './js/baby3d.js',

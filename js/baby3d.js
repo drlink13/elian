@@ -1,6 +1,6 @@
 // ==========================================================================
 // baby3d.js — Modelo 3D real interactivo (Three.js WebGL) de Elian que crece
-// Paleta exacta: #1A3D5A · #3A7CA5 · #B7DFF2 · #BFA57A · #FFF7EA
+// Escena de Higgsfield 3D Jutsu f30494da-9f17-4a77-9dbe-def15c95d933
 // Textura tejida procedural, 5 etapas de crecimiento, órbita 360° con inercia
 // y ResizeObserver (cero deformación en iPhone/Android/Escritorio)
 // ==========================================================================
@@ -9,22 +9,7 @@
 
   const CB = (global.CuidadoBebe = global.CuidadoBebe || {});
 
-  const PALETTE = {
-    navy: 0x1a3d5a,
-    cerulean: 0x3a7ca5,
-    sky: 0xb7dff2,
-    skySoft: 0xd9eef9,
-    sand: 0xbfa57a,
-    sandLight: 0xe6d6bc,
-    cream: 0xfff7ea,
-    skin: 0xffd5bc,
-    skinWarm: 0xf7bfa0,
-    cheek: 0xf599ad,
-    hair: 0x4b3121,
-    eye: 0x182638,
-    lip: 0xc96b7c,
-    gold: 0xd4b277,
-  };
+
 
   function getGrowthStage(ageDays) {
     const d = Math.max(0, Number(ageDays) || 0);
@@ -67,7 +52,7 @@
         index: 2,
         id: 'explorer',
         name: 'Explorador (3–6 m)',
-        subtitle: 'Sobre su cojín tejido explorando estrellas',
+        subtitle: 'Sobre su cojín · Saluda con la mano',
         scale: 0.98 + t * 0.06,
         swaddled: false,
         sitting: true,
@@ -231,546 +216,77 @@
     return { map, bumpMap };
   }
 
-  function createFivePointStarGeometry(THREE, outerR = 0.11, innerR = 0.052, depth = 0.04) {
-    const shape = new THREE.Shape();
-    for (let i = 0; i < 10; i++) {
-      const r = i % 2 === 0 ? outerR : innerR;
-      const a = (i * Math.PI) / 5 - Math.PI / 2;
-      const x = Math.cos(a) * r;
-      const y = Math.sin(a) * r;
-      if (i === 0) shape.moveTo(x, y);
-      else shape.lineTo(x, y);
-    }
-    shape.closePath();
-    const geo = new THREE.ExtrudeGeometry(shape, {
-      depth,
-      bevelEnabled: true,
-      bevelThickness: 0.018,
-      bevelSize: 0.014,
-      bevelSegments: 3,
-    });
-    geo.center();
-    return geo;
-  }
-
-  function createCrescentMoonGeometry(THREE) {
-    const shape = new THREE.Shape();
-    shape.absarc(0, 0, 0.22, -Math.PI * 0.42, Math.PI * 0.42, false);
-    shape.absarc(0.11, 0, 0.19, Math.PI * 0.34, -Math.PI * 0.34, true);
-    shape.closePath();
-    const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.05,
-      bevelEnabled: true,
-      bevelThickness: 0.025,
-      bevelSize: 0.018,
-      bevelSegments: 4,
-    });
-    geo.center();
-    return geo;
-  }
-
-  function createSoftShadowTexture(THREE) {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
-    const ctx = c.getContext('2d');
-    const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
-    g.addColorStop(0, 'rgba(26, 61, 90, 0.26)');
-    g.addColorStop(0.55, 'rgba(26, 61, 90, 0.1)');
-    g.addColorStop(1, 'rgba(26, 61, 90, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 128, 128);
-    return new THREE.CanvasTexture(c);
-  }
-
-  // ==========================================================================
-  // Construcción del Bebé 3D esculpido (Estilo Vinyl / Clay Pixar-Cute)
-  // ==========================================================================
-  function buildBabySceneModel(THREE, stage, texCache) {
-    const root = new THREE.Group();
-
-    // Materiales suaves estilo arcilla / juguete de diseño
-    const skinMat = new THREE.MeshPhysicalMaterial({
-      color: PALETTE.skin,
-      roughness: 0.52,
-      metalness: 0.0,
-      clearcoat: 0.08,
-      clearcoatRoughness: 0.6,
-    });
-    const cheekMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.cheek,
-      roughness: 0.78,
-      transparent: true,
-      opacity: 0.56,
-    });
-    const hairMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.hair,
-      roughness: 0.58,
-      metalness: 0.04,
-    });
-    const eyeMat = new THREE.MeshPhysicalMaterial({
-      color: PALETTE.eye,
-      roughness: 0.08,
-      metalness: 0.05,
-      clearcoat: 1.0,
-    });
-    const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const lipMat = new THREE.MeshStandardMaterial({ color: PALETTE.lip, roughness: 0.55 });
-    const creamMat = new THREE.MeshStandardMaterial({ color: PALETTE.cream, roughness: 0.72 });
-    const sandMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.sand,
-      map: texCache.sandKnit.map,
-      bumpMap: texCache.sandKnit.bumpMap,
-      bumpScale: 0.018,
-      roughness: 0.85,
-    });
-    const skySwaddleMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: texCache.skyKnit.map,
-      bumpMap: texCache.skyKnit.bumpMap,
-      bumpScale: 0.022,
-      roughness: 0.84,
-    });
-    const ceruleanKnitMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: texCache.ceruleanKnit.map,
-      bumpMap: texCache.ceruleanKnit.bumpMap,
-      bumpScale: 0.02,
-      roughness: 0.82,
-    });
-    const navyKnitMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: texCache.navyKnit.map,
-      bumpMap: texCache.navyKnit.bumpMap,
-      bumpScale: 0.02,
-      roughness: 0.82,
-    });
-    const goldMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.gold,
-      emissive: 0x8f6b32,
-      emissiveIntensity: 0.16,
-      roughness: 0.34,
-      metalness: 0.38,
-    });
-    const skyStarMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.sky,
-      emissive: PALETTE.cerulean,
-      emissiveIntensity: 0.14,
-      roughness: 0.38,
-      metalness: 0.15,
-    });
-
-    // ---- PEDESTAL NUBE + SOMBRA SUAVE EN EL PISO ----
-    const cloudBase = new THREE.Group();
-    const cloudMat = new THREE.MeshStandardMaterial({ color: PALETTE.cream, roughness: 0.75 });
-    const cloudPuffs = [
-      [0, 0, 0, 0.92, 0.24, 0.92],
-      [-0.58, -0.02, 0.22, 0.5, 0.2, 0.5],
-      [0.58, -0.02, 0.18, 0.52, 0.2, 0.52],
-      [0.12, -0.03, -0.52, 0.56, 0.2, 0.54],
-      [-0.28, -0.03, -0.45, 0.48, 0.19, 0.48],
-      [0.34, -0.02, 0.48, 0.46, 0.19, 0.46],
-      [-0.36, -0.02, 0.46, 0.44, 0.18, 0.44],
-    ];
-    for (const [x, y, z, sx, sy, sz] of cloudPuffs) {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 18), cloudMat);
-      puff.scale.set(sx, sy, sz);
-      puff.position.set(x, y, z);
-      cloudBase.add(puff);
-    }
-    cloudBase.position.y = -1.16;
-    root.add(cloudBase);
-
-    const shadowPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.75, 1.75),
-      new THREE.MeshBasicMaterial({ map: texCache.shadow, transparent: true, depthWrite: false })
-    );
-    shadowPlane.rotation.x = -Math.PI / 2;
-    shadowPlane.position.y = -0.92;
-    root.add(shadowPlane);
-
-    // ---- GRUPO PRINCIPAL DEL BEBÉ ----
-    const baby = new THREE.Group();
-    baby.scale.setScalar(stage.scale);
+  // Higgsfield 3D Jutsu · Elian · revision 3. Coordinates in viewer axes.
+  // Oval: color, center, radii, angle. Limb: color, start, end, radius, 1.
+  const collection = {"palette":["ffc59e","48281f","fff3dc","265369","7db8bf","d99248","a95d4d","fffdf7","382522","a8cce4","507c75","d7aa83","e7cda6","ffebbc"],"models":[{"head":[[0,0,0.46,0,0.53,0.5221,0.5088,0],[0,0,0.051,-0.025,0.159,0.178,0.14,0],[0,-0.512,0.41,0,0.082,0.106,0.073,0],[6,-0.5353,0.408,0.055,0.036,0.059,0.018,0],[1,-0.2014,0.614,0.4563,0.068,0.013,0.018,0.12],[0,0.512,0.41,0,0.082,0.106,0.073,0],[6,0.5353,0.408,0.055,0.036,0.059,0.018,0],[1,0.2014,0.614,0.4563,0.068,0.013,0.018,-0.12],[4,0,0.747,-0.05,0.594,0.386,0.552,0],[2,0,0.697,0,0.604,0.096,0.544,0],[4,-0.354,1.022,0,0.143,0.138,0.113,0],[2,-0.354,1.026,0.055,0.087,0.084,0.069,0],[4,0.354,1.022,0,0.143,0.138,0.113,0],[2,0.354,1.026,0.055,0.087,0.084,0.069,0]],"body":[[4,0,-0.425,0,0.49,0.765,0.428,0],[2,0,0.012,0,0.453,0.106,0.424,0],[4,0,-0.27,0.187,0.515,0.241,0.262,0.62],[4,0,-0.414,0.167,0.521,0.248,0.298,-0.62],[5,0.061,-0.455,0.468,0.059,0.059,0.016,0],[2,0.13,-0.455,0.466,0.037,0.037,0.014,0],[2,0.0823,-0.3894,0.466,0.037,0.037,0.014,0],[2,0.0052,-0.4144,0.466,0.037,0.037,0.014,0],[2,0.0052,-0.4956,0.466,0.037,0.037,0.014,0],[2,0.0823,-0.5206,0.466,0.037,0.037,0.014,0]]},{"head":[[0,0,0.43,0,0.55,0.5418,0.528,0],[0,0,0.051,-0.025,0.159,0.178,0.14,0],[0,-0.5313,0.38,0,0.082,0.106,0.073,0],[6,-0.5555,0.378,0.055,0.036,0.059,0.018,0],[7,-0.2052,0.415,0.4873,0.104,0.113,0.058,0],[8,-0.1986,0.413,0.5203,0.077,0.094,0.04,0],[7,-0.2205,0.451,0.5573,0.021,0.023,0.009,0],[7,-0.1756,0.386,0.5573,0.009,0.009,0.008,0],[1,-0.209,0.584,0.4736,0.068,0.013,0.018,0.12],[0,0.5313,0.38,0,0.082,0.106,0.073,0],[6,0.5555,0.378,0.055,0.036,0.059,0.018,0],[7,0.2052,0.415,0.4873,0.104,0.113,0.058,0],[8,0.1986,0.413,0.5203,0.077,0.094,0.04,0],[7,0.1766,0.451,0.5573,0.021,0.023,0.009,0],[7,0.2215,0.386,0.5573,0.009,0.009,0.008,0],[1,0.209,0.584,0.4736,0.068,0.013,0.018,-0.12],[1,0,0.7545,-0.149,0.5583,0.3135,0.5005,0],[1,-0.3944,0.7435,0.143,0.115,0.16,0.104,-0.79],[1,-0.2629,0.8321,0.1949,0.115,0.16,0.104,-0.74],[1,-0.1315,0.8853,0.2261,0.115,0.16,0.104,-0.69],[1,0,0.903,0.2365,0.115,0.16,0.104,-0.64],[1,0.1315,0.8853,0.2261,0.115,0.16,0.104,-0.59],[1,0.2629,0.8321,0.1949,0.115,0.16,0.104,-0.54],[1,0.3944,0.7435,0.143,0.115,0.16,0.104,-0.49],[1,-0.4664,0.62,-0.084,0.102,0.199,0.24,-0.27],[1,0.4664,0.62,-0.084,0.102,0.199,0.24,0.27]],"body":[[9,0,-0.325,0,0.36,0.485,0.301,0],[2,0,0.006,0.02,0.292,0.084,0.289,0],[2,-0.102,-0.058,0.241,0.121,0.078,0.034,-0.38],[2,0.102,-0.058,0.241,0.121,0.078,0.034,0.38],[5,0,-0.195,0.298,0.031,0.031,0.019,0],[5,0,-0.31,0.298,0.031,0.031,0.019,0]],"armL":[[9,-0.273,-0.116,0,-0.462,-0.259,0.175,0.139,1],[9,-0.462,-0.259,0.175,-0.535,-0.035,0.288,0.115,1],[0,-0.535,-0.035,0.288,0.109,0.115,0.1,0],[0,-0.473,-0.019,0.331,0.048,0.062,0.046,0],[0,-0.592,0.041,0.335,0.028,0.05,0.039,0],[0,-0.554,0.041,0.335,0.028,0.05,0.039,0],[0,-0.516,0.041,0.335,0.028,0.05,0.039,0],[0,-0.478,0.041,0.335,0.028,0.05,0.039,0]],"legL":[[9,-0.173,-0.531,0,-0.331,-0.589,0.224,0.16,1],[9,-0.331,-0.589,0.224,-0.364,-0.787,0.453,0.137,1],[2,-0.364,-0.831,0.53,0.151,0.168,0.134,0],[12,-0.364,-0.837,0.633,0.134,0.105,0.042,0]],"armR":[[9,0.273,-0.116,0,0.462,-0.259,0.175,0.139,1],[9,0.462,-0.259,0.175,0.535,-0.035,0.288,0.115,1],[0,0.535,-0.035,0.288,0.109,0.115,0.1,0],[0,0.473,-0.019,0.331,0.048,0.062,0.046,0],[0,0.478,0.041,0.335,0.028,0.05,0.039,0],[0,0.516,0.041,0.335,0.028,0.05,0.039,0],[0,0.554,0.041,0.335,0.028,0.05,0.039,0],[0,0.592,0.041,0.335,0.028,0.05,0.039,0]],"legR":[[9,0.173,-0.531,0,0.331,-0.589,0.224,0.16,1],[9,0.331,-0.589,0.224,0.364,-0.617,0.453,0.137,1],[2,0.364,-0.661,0.53,0.151,0.168,0.134,0],[12,0.364,-0.667,0.633,0.134,0.105,0.042,0]]},{"head":[[0,0,0.39,0,0.54,0.5319,0.5184,0],[0,0,0.051,-0.025,0.159,0.178,0.14,0],[0,-0.5216,0.34,0,0.082,0.106,0.073,0],[6,-0.5454,0.338,0.055,0.036,0.059,0.018,0],[7,-0.2014,0.375,0.4784,0.104,0.113,0.058,0],[8,-0.1949,0.373,0.5108,0.077,0.094,0.04,0],[7,-0.2169,0.411,0.5478,0.021,0.023,0.009,0],[7,-0.1719,0.346,0.5478,0.009,0.009,0.008,0],[1,-0.2052,0.544,0.4649,0.068,0.013,0.018,0.12],[0,0.5216,0.34,0,0.082,0.106,0.073,0],[6,0.5454,0.338,0.055,0.036,0.059,0.018,0],[7,0.2014,0.375,0.4784,0.104,0.113,0.058,0],[8,0.1949,0.373,0.5108,0.077,0.094,0.04,0],[7,0.1729,0.411,0.5478,0.021,0.023,0.009,0],[7,0.2179,0.346,0.5478,0.009,0.009,0.008,0],[1,0.2052,0.544,0.4649,0.068,0.013,0.018,-0.12],[1,0,0.7086,-0.149,0.5481,0.3078,0.4914,0],[1,-0.3872,0.6978,0.1404,0.115,0.174,0.104,-0.79],[1,-0.2581,0.7848,0.1914,0.115,0.174,0.104,-0.74],[1,-0.1291,0.837,0.222,0.115,0.174,0.104,-0.69],[1,0,0.8544,0.2322,0.115,0.174,0.104,-0.64],[1,0.1291,0.837,0.222,0.115,0.174,0.104,-0.59],[1,0.2581,0.7848,0.1914,0.115,0.174,0.104,-0.54],[1,0.3872,0.6978,0.1404,0.115,0.174,0.104,-0.49],[1,-0.4579,0.58,-0.084,0.102,0.199,0.24,-0.27],[1,0.4579,0.58,-0.084,0.102,0.199,0.24,0.27]],"body":[[10,0,-0.325,0,0.36,0.485,0.301,0],[2,0,0.006,0.02,0.292,0.084,0.289,0],[2,-0.102,-0.058,0.241,0.121,0.078,0.034,-0.38],[2,0.102,-0.058,0.241,0.121,0.078,0.034,0.38],[12,0,-0.83,-0.06,0.844,0.223,0.588,0],[5,0,-0.195,0.298,0.031,0.031,0.019,0],[5,0,-0.31,0.298,0.031,0.031,0.019,0]],"armL":[[10,-0.273,-0.116,0,-0.52,-0.183,0.125,0.139,1],[10,-0.52,-0.183,0.125,-0.65,-0.368,0.212,0.115,1],[0,-0.65,-0.368,0.212,0.109,0.115,0.1,0],[0,-0.588,-0.352,0.255,0.048,0.062,0.046,0],[0,-0.707,-0.43,0.259,0.028,0.05,0.039,0],[0,-0.669,-0.43,0.259,0.028,0.05,0.039,0],[0,-0.631,-0.43,0.259,0.028,0.05,0.039,0],[0,-0.593,-0.43,0.259,0.028,0.05,0.039,0]],"legL":[[10,-0.173,-0.531,0,-0.331,-0.589,0.224,0.16,1],[10,-0.331,-0.589,0.224,-0.364,-0.787,0.453,0.137,1],[2,-0.364,-0.831,0.53,0.151,0.168,0.134,0],[12,-0.364,-0.837,0.633,0.134,0.105,0.042,0]],"armR":[[10,0.273,-0.116,0,0.52,-0.183,0.125,0.139,1],[10,0.52,-0.183,0.125,0.65,0.083,0.212,0.115,1],[0,0.65,0.083,0.212,0.109,0.115,0.1,0],[0,0.588,0.099,0.255,0.048,0.062,0.046,0],[0,0.593,0.159,0.259,0.028,0.05,0.039,0],[0,0.631,0.159,0.259,0.028,0.05,0.039,0],[0,0.669,0.159,0.259,0.028,0.05,0.039,0],[0,0.707,0.159,0.259,0.028,0.05,0.039,0]],"legR":[[10,0.173,-0.531,0,0.331,-0.589,0.224,0.16,1],[10,0.331,-0.589,0.224,0.364,-0.787,0.453,0.137,1],[2,0.364,-0.831,0.53,0.151,0.168,0.134,0],[12,0.364,-0.837,0.633,0.134,0.105,0.042,0]]},{"head":[[0,0,0.4,0,0.51,0.5023,0.4896,0],[0,0,0.051,-0.025,0.159,0.178,0.14,0],[0,-0.4927,0.35,0,0.082,0.106,0.073,0],[6,-0.5151,0.348,0.055,0.036,0.059,0.018,0],[7,-0.1902,0.385,0.4519,0.104,0.113,0.058,0],[8,-0.1841,0.383,0.4825,0.077,0.094,0.04,0],[7,-0.2061,0.421,0.5195,0.021,0.023,0.009,0],[7,-0.1611,0.356,0.5195,0.009,0.009,0.008,0],[1,-0.1938,0.554,0.4391,0.068,0.013,0.018,0.12],[0,0.4927,0.35,0,0.082,0.106,0.073,0],[6,0.5151,0.348,0.055,0.036,0.059,0.018,0],[7,0.1902,0.385,0.4519,0.104,0.113,0.058,0],[8,0.1841,0.383,0.4825,0.077,0.094,0.04,0],[7,0.1621,0.421,0.5195,0.021,0.023,0.009,0],[7,0.2071,0.356,0.5195,0.009,0.009,0.008,0],[1,0.1938,0.554,0.4391,0.068,0.013,0.018,-0.12],[1,0,0.7009,-0.149,0.5176,0.2907,0.4641,0],[1,-0.3657,0.6907,0.1326,0.115,0.188,0.104,-0.79],[1,-0.2438,0.7729,0.1808,0.115,0.188,0.104,-0.74],[1,-0.1219,0.8222,0.2097,0.115,0.188,0.104,-0.69],[1,0,0.8386,0.2193,0.115,0.188,0.104,-0.64],[1,0.1219,0.8222,0.2097,0.115,0.188,0.104,-0.59],[1,0.2438,0.7729,0.1808,0.115,0.188,0.104,-0.54],[1,0.3657,0.6907,0.1326,0.115,0.188,0.104,-0.49],[1,-0.4325,0.59,-0.084,0.102,0.199,0.24,-0.27],[1,0.4325,0.59,-0.084,0.102,0.199,0.24,0.27]],"body":[[5,0,-0.325,0,0.36,0.485,0.301,0],[2,0,0.006,0.02,0.292,0.084,0.289,0],[2,-0.102,-0.058,0.241,0.121,0.078,0.034,-0.38],[2,0.102,-0.058,0.241,0.121,0.078,0.034,0.38],[2,0,-0.195,0.298,0.031,0.031,0.019,0],[2,0,-0.31,0.298,0.031,0.031,0.019,0]],"armL":[[5,-0.273,-0.116,0,-0.417,-0.312,0.107,0.139,1],[5,-0.417,-0.312,0.107,-0.127,-0.214,0.445,0.115,1],[0,-0.127,-0.214,0.445,0.109,0.115,0.1,0],[0,-0.065,-0.198,0.488,0.048,0.062,0.046,0],[0,-0.184,-0.276,0.492,0.028,0.05,0.039,0],[0,-0.146,-0.276,0.492,0.028,0.05,0.039,0],[0,-0.108,-0.276,0.492,0.028,0.05,0.039,0],[0,-0.07,-0.276,0.492,0.028,0.05,0.039,0]],"legL":[[5,-0.173,-0.531,0,-0.331,-0.589,0.224,0.16,1],[5,-0.331,-0.589,0.224,-0.364,-0.787,0.453,0.137,1],[2,-0.364,-0.831,0.53,0.151,0.168,0.134,0],[12,-0.364,-0.837,0.633,0.134,0.105,0.042,0]],"armR":[[5,0.273,-0.116,0,0.417,-0.312,0.107,0.139,1],[5,0.417,-0.312,0.107,0.127,-0.214,0.445,0.115,1],[0,0.127,-0.214,0.445,0.109,0.115,0.1,0],[0,0.065,-0.198,0.488,0.048,0.062,0.046,0],[0,0.07,-0.276,0.492,0.028,0.05,0.039,0],[0,0.108,-0.276,0.492,0.028,0.05,0.039,0],[0,0.146,-0.276,0.492,0.028,0.05,0.039,0],[0,0.184,-0.276,0.492,0.028,0.05,0.039,0]],"legR":[[5,0.173,-0.531,0,0.331,-0.589,0.224,0.16,1],[5,0.331,-0.589,0.224,0.364,-0.787,0.453,0.137,1],[2,0.364,-0.831,0.53,0.151,0.168,0.134,0],[12,0.364,-0.837,0.633,0.134,0.105,0.042,0]]},{"head":[[0,0,0.5,0,0.46,0.4531,0.4416,0],[0,0,0.051,-0.025,0.159,0.178,0.14,0],[0,-0.4444,0.45,0,0.082,0.106,0.073,0],[6,-0.4646,0.448,0.055,0.036,0.059,0.018,0],[7,-0.1716,0.485,0.4076,0.104,0.113,0.058,0],[8,-0.1661,0.483,0.4352,0.077,0.094,0.04,0],[7,-0.1881,0.521,0.4722,0.021,0.023,0.009,0],[7,-0.1431,0.456,0.4722,0.009,0.009,0.008,0],[1,-0.1748,0.654,0.3961,0.068,0.013,0.018,0.12],[0,0.4444,0.45,0,0.082,0.106,0.073,0],[6,0.4646,0.448,0.055,0.036,0.059,0.018,0],[7,0.1716,0.485,0.4076,0.104,0.113,0.058,0],[8,0.1661,0.483,0.4352,0.077,0.094,0.04,0],[7,0.1441,0.521,0.4722,0.021,0.023,0.009,0],[7,0.1891,0.456,0.4722,0.009,0.009,0.008,0],[1,0.1748,0.654,0.3961,0.068,0.013,0.018,-0.12],[1,0,0.7714,-0.149,0.4669,0.2622,0.4186,0],[1,-0.3298,0.7622,0.1196,0.115,0.202,0.104,-0.79],[1,-0.2199,0.8363,0.163,0.115,0.202,0.104,-0.74],[1,-0.1099,0.8808,0.1891,0.115,0.202,0.104,-0.69],[1,0,0.8956,0.1978,0.115,0.202,0.104,-0.64],[1,0.1099,0.8808,0.1891,0.115,0.202,0.104,-0.59],[1,0.2199,0.8363,0.163,0.115,0.202,0.104,-0.54],[1,0.3298,0.7622,0.1196,0.115,0.202,0.104,-0.49],[1,-0.3901,0.69,-0.084,0.102,0.199,0.24,-0.27],[1,0.3901,0.69,-0.084,0.102,0.199,0.24,0.27]],"body":[[3,0,-0.325,0,0.36,0.485,0.301,0],[2,0,0.006,0.02,0.292,0.084,0.289,0],[2,-0.102,-0.058,0.241,0.121,0.078,0.034,-0.38],[2,0.102,-0.058,0.241,0.121,0.078,0.034,0.38],[11,0,-0.55,0,0.367,0.274,0.32,0],[11,-0.19,-0.49,0.255,-0.189,-0.035,0.196,0.042,1],[11,0.19,-0.49,0.255,0.189,-0.035,0.196,0.042,1],[5,0,-0.195,0.298,0.031,0.031,0.019,0],[5,0,-0.31,0.298,0.031,0.031,0.019,0]],"armL":[[3,-0.273,-0.116,0,-0.511,-0.236,0.044,0.139,1],[3,-0.511,-0.236,0.044,-0.711,-0.181,0.131,0.115,1],[0,-0.711,-0.181,0.131,0.109,0.115,0.1,0],[0,-0.649,-0.165,0.174,0.048,0.062,0.046,0],[0,-0.768,-0.243,0.178,0.028,0.05,0.039,0],[0,-0.73,-0.243,0.178,0.028,0.05,0.039,0],[0,-0.692,-0.243,0.178,0.028,0.05,0.039,0],[0,-0.654,-0.243,0.178,0.028,0.05,0.039,0]],"legL":[[11,-0.173,-0.531,0,-0.187,-0.758,0.01,0.16,1],[11,-0.187,-0.758,0.01,-0.207,-0.99,0.02,0.137,1],[2,-0.207,-1.034,0.097,0.151,0.123,0.202,0],[12,-0.207,-1.118,0.095,0.134,0.044,0.181,0]],"armR":[[3,0.273,-0.116,0,0.511,-0.236,0.044,0.139,1],[3,0.511,-0.236,0.044,0.711,-0.181,0.131,0.115,1],[0,0.711,-0.181,0.131,0.109,0.115,0.1,0],[0,0.649,-0.165,0.174,0.048,0.062,0.046,0],[0,0.654,-0.243,0.178,0.028,0.05,0.039,0],[0,0.692,-0.243,0.178,0.028,0.05,0.039,0],[0,0.73,-0.243,0.178,0.028,0.05,0.039,0],[0,0.768,-0.243,0.178,0.028,0.05,0.039,0]],"legR":[[11,0.173,-0.531,0,0.187,-0.758,0.01,0.16,1],[11,0.187,-0.758,0.01,0.207,-0.99,0.02,0.137,1],[2,0.207,-1.034,0.097,0.151,0.123,0.202,0],[12,0.207,-1.118,0.095,0.134,0.044,0.181,0]]}]};
+  function buildBabySceneModel(T, stage, texCache) {
+    const root = new T.Group(), baby = new T.Group();
     root.add(baby);
-
-    const parts = {
-      baby,
-      headGroup: new THREE.Group(),
-      torsoGroup: new THREE.Group(),
-      leftArm: new THREE.Group(),
-      rightArm: new THREE.Group(),
-      leftLeg: new THREE.Group(),
-      rightLeg: new THREE.Group(),
-      eyes: [],
-      floaters: [],
-      stage,
-    };
-
-    // ======================== CABEZA ESCULPIDA ========================
-    if (stage.swaddled) {
-      cloudBase.visible = shadowPlane.visible = false;
-      const head = parts.headGroup, wrap = parts.torsoGroup;
-      baby.add(head,wrap);
-      baby.rotation.z = -.23;
-      head.position.set(0,.48,.05);
-      wrap.position.y = -.46;
-      const fabric = skySwaddleMat.clone();
-      fabric.color.set(0xb1d2e3);
-      const ivory = fabric.clone();
-      ivory.map = null;
-      ivory.color.set(0xffebcd);
-      const velvet = new THREE.MeshStandardMaterial({color:0x513228,roughness:.85});
-      function mesh(parent,geo,mat,x=0,y=0,z=0) {
-        const obj = new THREE.Mesh(geo,mat);
-        obj.position.set(x,y,z);
-        parent.add(obj);
-        return obj;
-      }
-      function oval(parent,mat,x,y,z,a,b,c){
-        const obj = mesh(parent,new THREE.SphereGeometry(1,32,24),mat,x,y,z);
-        obj.scale.set(a,b,c);
-        return obj;
-      }
-      function line(parent,mat,r,points){
-        const curve = new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
-        return mesh(parent,new THREE.TubeGeometry(curve,36,r,8,false),mat);
-      }
-      // Continuous face with diffuse cheek colour, sculpted nose and chin.
-      const face = new THREE.SphereGeometry(1,112,88);
-      const v = face.attributes.position, colors=[];
-      const base = new THREE.Color(0xffceb1), blush = new THREE.Color(0xe88172);
-      for(let i=0;i<v.count;i++){
-        const x=v.getX(i), y=v.getY(i), z=v.getZ(i);
-        const cheek = Math.exp(-((Math.abs(x)-.51)**2 + (y+.26)**2)*17)*Math.max(0,z);
-        const nose = .055*Math.exp(-((x*8)**2+((y+.205)*9)**2))*Math.max(0,z);
-        v.setXYZ(i,x*(.55+.022*cheek),y*.55,z*.526+.038*cheek+nose);
-        colors.push(...base.clone().lerp(blush,cheek*.6+nose*4).toArray());
-      }
-      face.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-      face.computeVertexNormals();
-      mesh(head,face,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.74}));
-      for(const side of [-1,1]){
-        oval(head,skinMat,side*.527,-.07,0,.078,.11,.074);
-        const arc = (h,bend,mat,r) => line(head,mat,r,Array.from({length:17},(_,i)=>{
-          const t=i/8-1,x=.2+.093*t,y=h+bend*(1-t*t);
-          return [side*x,y,.526*Math.sqrt(1-(x/.55)**2-(y/.55)**2)+.013];
-        }));
-        arc(-.026,-.032,velvet,.011);
-        arc(.067,.021,hairMat,.007);
-        oval(head,ivory,side*.323,.48,-.04,.145,.147,.106);
-        oval(head,fabric,side*.323,.487,.018,.099,.102,.066);
-      }
-      line(head,lipMat,.011,[[-.07,-.195,.489],[0,-.215,.49],[.07,-.195,.489]]);
-      const hat = mesh(head,new THREE.SphereGeometry(.606,72,44,0,Math.PI*2,0,1.36),fabric,0,.01,-.015);
-      hat.scale.y=.96;
-      const brim=mesh(head,new THREE.TorusGeometry(.552,.069,18,90),ivory,0,.16,-.009);
-      brim.rotation.x=Math.PI/2;
-      for(let i=0;i<100;i++){
-        const a=i*Math.PI/50;
-        const rib=oval(head,ivory,.557*Math.sin(a),.16,.557*Math.cos(a)-.009,.014,.072,.069);
-        rib.rotation.y=a;
-      }
-      // Tailored blanket with overlapping curved panels following the swaddle.
-      const radius = y=>.5*Math.sqrt(Math.max(0,1-(y/.774)**2))*(1+.23*y);
-      const collar=mesh(wrap,new THREE.TorusGeometry(.403,.081,16,72),ivory,0,.443,0);
-      collar.scale.y=.86;
-      collar.rotation.x=Math.PI/2;
-      const blanket=new THREE.PlaneGeometry(1,1,144,124), coords=blanket.attributes.position;
-      const seams=[[],[]];
-      function drape(a,y){
-        const front=Math.max(0,Math.cos(a*.76));
-        const left=.265+.29*Math.sin(a)-y, right=.092-.36*Math.sin(a)-y;
-        const fold=d=>Math.exp(-((d/.077)**2))*.035+.017*Math.sin(20*d)*Math.exp(-((d/.26)**2));
-        const r=radius(y)+front*(fold(right)+fold(left)*THREE.MathUtils.smoothstep(-right,0,.08));
-        return [r*Math.sin(a),y,r*.86*Math.cos(a)];
-      }
-      for(let i=0;i<coords.count;i++){
-        const a=coords.getX(i)*Math.PI*2, y=coords.getY(i)*1.548;
-        coords.setXYZ(i,...drape(a,y));
-      }
-      blanket.computeVertexNormals();
-      mesh(wrap,blanket,fabric);
-      for(let i=0;i<=72;i++){
-        const a=i/72*3.6-1.8;
-        if(a>-.265) seams[0].push(drape(a,.265+.29*Math.sin(a)));
-        seams[1].push(drape(a,.092-.36*Math.sin(a)));
-      }
-      for(const seam of seams) line(wrap,ivory,.014,seam);
-      const emblem=mesh(wrap,createFivePointStarGeometry(THREE,.082,.043,.009),goldMat,-.115,-.12,.436);
-      emblem.rotation.y=-.25;
-      emblem.rotation.z=.22;
-      return {root,parts};
-    }
-    const hr = 0.56 * stage.headRatio;
-
-    // Cráneo principal suave + mofletitos inferiores redondeados (forma real de bebé)
-    const cranium = new THREE.Mesh(new THREE.SphereGeometry(hr, 36, 32), skinMat);
-    cranium.scale.set(1.03, 0.99, 0.98);
-    parts.headGroup.add(cranium);
-
-    // Volumen sutil de mejillas inferiores para cara tierna
-    [-1, 1].forEach((side) => {
-      const plump = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.42, 20, 18), skinMat);
-      plump.position.set(side * hr * 0.34, -hr * 0.24, hr * 0.52);
-      plump.scale.set(1.05, 0.88, 0.85);
-      parts.headGroup.add(plump);
-    });
-
-    // Orejitas con relieve interior
-    [-1, 1].forEach((side) => {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.21, 18, 16), skinMat);
-      ear.scale.set(0.7, 1.05, 0.72);
-      ear.position.set(side * hr * 0.98, -hr * 0.05, -0.02);
-      const innerEar = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.11, 12, 12), cheekMat);
-      innerEar.scale.set(0.55, 0.85, 0.5);
-      innerEar.position.set(side * hr * 0.96, -hr * 0.05, 0.03);
-      parts.headGroup.add(ear, innerEar);
-    });
-
-    // Rubor rosado en mejillas
-    [-1, 1].forEach((side) => {
-      const blush = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.18, 16, 14), cheekMat);
-      blush.scale.set(1.25, 0.72, 0.32);
-      blush.position.set(side * hr * 0.52, -hr * 0.16, hr * 0.84);
-      blush.rotation.y = side * 0.38;
-      parts.headGroup.add(blush);
-    });
-
-    // Cejitas arqueadas tiernas
-    [-1, 1].forEach((side) => {
-      const brow = new THREE.Mesh(
-        new THREE.TorusGeometry(hr * 0.13, hr * 0.024, 8, 16, Math.PI * 0.72),
-        hairMat
-      );
-      brow.position.set(side * hr * 0.34, hr * 0.24, hr * 0.88);
-      brow.rotation.z = Math.PI * 0.14 - side * 0.14;
-      brow.rotation.y = side * 0.24;
-      parts.headGroup.add(brow);
-    });
-
-    // Ojos expresivos (Recién nacido: ojitos cerrados durmiendo en paz; Mayor: ojos brillantes con doble brillo)
-    if (stage.swaddled) {
-      [-1, 1].forEach((side) => {
-        const closedLid = new THREE.Mesh(
-          new THREE.TorusGeometry(hr * 0.135, hr * 0.025, 10, 20, Math.PI * 0.85),
-          eyeMat
-        );
-        closedLid.position.set(side * hr * 0.34, hr * 0.03, hr * 0.93);
-        closedLid.rotation.z = Math.PI + Math.PI * 0.075;
-        closedLid.rotation.y = side * 0.24;
-        parts.headGroup.add(closedLid);
+    baby.scale.setScalar(stage.scale);
+    if (!stage.index) baby.rotation.z=-.22;
+    const parts = {baby,stage,eyes:[]};
+    const mats=collection.palette.map((hex,i)=>new T.MeshStandardMaterial({
+      color:parseInt(hex,16),roughness:i===8 ? .2 : .74,
+      bumpMap:[2,3,4,5,9,10,11,12].includes(i)?texCache.knit.bumpMap:null,bumpScale:.015
+    }));
+    const geometry=new T.SphereGeometry(1,32,22);
+    for(const [key,nodes] of Object.entries(collection.models[stage.index])){
+      const group=parts[key]=new T.Group();
+      baby.add(group);
+      const pivot=new T.Vector3(...nodes[0].slice(1,4));
+      group.position.copy(pivot);
+      const eyes=[-1,1].map(side=>{
+        const eye=new T.Group();
+        eye.position.set(side*nodes[0][4]*.37,-.015,0);
+        if(key==='head' && stage.index){ group.add(eye); parts.eyes.push(eye); }
+        return eye;
       });
-    } else {
-      [-1, 1].forEach((side) => {
-        const eyeWrap = new THREE.Group();
-        eyeWrap.position.set(side * hr * 0.34, hr * 0.06, hr * 0.9);
-        eyeWrap.rotation.y = side * 0.22;
-
-        const sclera = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.145, 20, 18), whiteMat);
-        sclera.scale.set(1, 1.04, 0.65);
-
-        const iris = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.115, 20, 18), eyeMat);
-        iris.scale.set(1, 1.05, 0.72);
-        iris.position.set(0, 0, hr * 0.035);
-
-        const shineBig = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.038, 12, 12), whiteMat);
-        shineBig.position.set(hr * 0.038, hr * 0.045, hr * 0.105);
-
-        const shineSmall = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.019, 10, 10), whiteMat);
-        shineSmall.position.set(-hr * 0.035, -hr * 0.032, hr * 0.102);
-
-        const pupil = new THREE.Mesh(new THREE.SphereGeometry(hr*.073,18,14), eyeMat);
-        pupil.scale.z = .42;
-        pupil.position.z = hr*.094;
-        iris.material = new THREE.MeshPhysicalMaterial({color:0x795038,roughness:.26,clearcoat:.65});
-        shineBig.position.z = shineSmall.position.z = hr*.125;
-        eyeWrap.add(sclera, iris, pupil, shineBig, shineSmall);
-        parts.headGroup.add(eyeWrap);
-        parts.eyes.push(eyeWrap);
-      });
-    }
-
-    // Naricita respingona pequeña
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.078, 16, 14), skinMat);
-    nose.scale.set(1.15, 0.85, 0.95);
-    nose.position.set(0, -hr * 0.05, hr * 0.97);
-    parts.headGroup.add(nose);
-
-    // Sonrisita dulce (y dientecito diminuto en etapa 3+)
-    const smile = new THREE.Mesh(
-      new THREE.TorusGeometry(hr * 0.14, hr * 0.022, 10, 20, Math.PI * 0.82),
-      lipMat
-    );
-    smile.position.set(0, -hr * 0.18, hr * 0.91);
-    smile.rotation.z = Math.PI + Math.PI * 0.09;
-    parts.headGroup.add(smile);
-
-    if (stage.index >= 3) {
-      const tooth = new THREE.Mesh(new THREE.BoxGeometry(hr * 0.07, hr * 0.055, hr * 0.03), whiteMat);
-      tooth.position.set(0, -hr * 0.25, hr * 0.91);
-      parts.headGroup.add(tooth);
-    }
-
-    // Cabello 3D esculpido (crece de mechoncito suave en RN a cabellera esponjosa en 12m)
-    const hairGroup = new THREE.Group();
-    // Curvas y radios de Blender, Higgsfield 3D Jutsu · Elian, revisión 1
-    const locks = [[[-0.3144,0.9123,-0.2623,0.015],[-0.418,0.9363,-0.1045,0.0783],[-0.5147,0.9181,0.053,0.1087],[-0.5984,0.86,0.1981,0.1262],[-0.6652,0.7703,0.3214,0.132],[-0.7138,0.6606,0.4179,0.1262],[-0.7455,0.5417,0.4876,0.1087],[-0.7642,0.421,0.5323,0.0783],[-0.776,0.3026,0.5534,0.015]],[[-0.1883,0.9439,-0.2714,0.015],[-0.2834,0.9853,-0.1207,0.0783],[-0.3716,0.99,0.0359,0.1087],[-0.4468,0.9576,0.1885,0.1262],[-0.5051,0.8926,0.3283,0.132],[-0.5452,0.8023,0.4494,0.1262],[-0.5684,0.6943,0.5487,0.1087],[-0.5787,0.5751,0.6249,0.0783],[-0.582,0.4496,0.6776,0.015]],[[-0.0622,0.9592,-0.2758,0.015],[-0.1488,1.0153,-0.1217,0.0783],[-0.2285,1.0349,0.0428,0.1087],[-0.2952,1.0157,0.208,0.1262],[-0.3451,0.9598,0.3641,0.132],[-0.3767,0.8728,0.5035,0.1262],[-0.3914,0.7615,0.6208,0.1087],[-0.3932,0.6329,0.7126,0.0783],[-0.388,0.4939,0.7781,0.015]],[[0.0639,0.9591,-0.2758,0.015],[-0.0143,1.0289,-0.0978,0.0783],[-0.0854,1.0542,0.0956,0.1087],[-0.1437,1.0305,0.2915,0.1262],[-0.185,0.959,0.4762,0.132],[-0.2082,0.8459,0.6379,0.1262],[-0.2144,0.7002,0.7676,0.1087],[-0.2077,0.5325,0.8604,0.0783],[-0.194,0.3538,0.915,0.015]],[[0.19,0.9435,-0.2713,0.015],[0.1203,1.0204,-0.1108,0.0783],[0.0576,1.0584,0.0675,0.1087],[0.0079,1.0514,0.2523,0.1262],[-0.025,0.9987,0.4309,0.132],[-0.0396,0.9043,0.5914,0.1262],[-0.0374,0.776,0.7244,0.1087],[-0.0222,0.6237,0.824,0.0783],[0,0.4583,0.8888,0.015]],[[0.3161,0.9118,-0.2622,0.015],[0.2549,0.9936,-0.1182,0.0783],[0.2007,1.0409,0.045,0.1087],[0.1594,1.0462,0.2173,0.1262],[0.1351,1.0072,0.3865,0.132],[0.1289,0.9268,0.5406,0.1262],[0.1397,0.8119,0.6696,0.1087],[0.1633,0.6724,0.7673,0.0783],[0.194,0.5194,0.8322,0.015]],[[0.4422,0.862,-0.2479,0.015],[0.3895,0.95,-0.095,0.0783],[0.3438,0.998,0.0806,0.1087],[0.311,0.9968,0.2662,0.1262],[0.2951,0.9435,0.4456,0.132],[0.2975,0.8423,0.6033,0.1262],[0.3167,0.7029,0.7264,0.1087],[0.3489,0.539,0.8075,0.0783],[0.388,0.366,0.8459,0.015]],[[0.5683,0.7908,-0.2274,0.015],[0.5241,0.8795,-0.1013,0.0783],[0.4869,0.9345,0.0475,0.1087],[0.4626,0.9454,0.2076,0.1262],[0.4552,0.9081,0.3643,0.132],[0.466,0.8252,0.5024,0.1262],[0.4937,0.7053,0.609,0.1087],[0.5344,0.5616,0.6761,0.0783],[0.582,0.4095,0.7026,0.015]],[[0.6944,0.6916,-0.1989,0.015],[0.6587,0.7787,-0.1073,0.0783],[0.6299,0.8388,0.0052,0.1087],[0.6141,0.8608,0.1295,0.1262],[0.6152,0.8392,0.2527,0.132],[0.6345,0.7744,0.3604,0.1262],[0.6707,0.673,0.4397,0.1087],[0.7199,0.5463,0.4809,0.0783],[0.776,0.4092,0.48,0.015]]];
-    const reach = Math.min(4, stage.hairLevel + 1);
-    for (const points of locks.slice(4 - reach, 5 + reach)) {
-      const spine = new THREE.CatmullRomCurve3(points.map(([x,y,z]) => new THREE.Vector3(x,y,z)));
-      const geometry = new THREE.TubeGeometry(spine, 24, 1, 10, false);
-      const pos = geometry.attributes.position;
-      const vertex = new THREE.Vector3();
-      for (let i = 0; i <= 24; i++) {
-        const center = spine.getPointAt(i / 24);
-        const k = i / 3, j = Math.min(7, Math.floor(k));
-        const radius = THREE.MathUtils.lerp(points[j][3],points[j+1][3],k-j);
-        for(let n=0; n<=10; n++){
-          const index = i*11+n;
-          vertex.fromBufferAttribute(pos,index).sub(center).multiplyScalar(radius).add(center);
-          pos.setXYZ(index,vertex.x,vertex.y,vertex.z);
+      for(const node of nodes){
+        const [c,x,y,z,a,b,h,angle,limb]=node;
+        const mesh=new T.Mesh(geometry,mats[c]);
+        mesh.position.set(x,y,z);
+        if(limb){
+          const end=new T.Vector3(a,b,h), direction=end.clone().sub(mesh.position);
+          mesh.position.lerp(end,.5);
+          mesh.scale.set(angle,direction.length()/2+angle*.63,angle);
+          mesh.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),direction.normalize());
+        }else{
+          mesh.scale.set(a,b,h);
+          mesh.rotation.z=angle;
         }
-      }
-      geometry.computeVertexNormals();
-      const strand = new THREE.Mesh(geometry,hairMat);
-      strand.scale.setScalar(hr);
-      strand.rotation.x = stage.hairLevel ? 0 : -0.42;
-      hairGroup.add(strand);
-    }
-
-    if (stage.hairLevel >= 1) {
-      const hairCap = new THREE.Mesh(
-        new THREE.SphereGeometry(hr * 1.015, 28, 22, 0, Math.PI * 2, 0, Math.PI * (0.34 + stage.hairLevel * 0.016)),
-        hairMat
-      );
-      hairCap.position.set(0, 0.03, -0.04);
-      hairCap.rotation.x = -0.49;
-      hairGroup.add(hairCap);
-    }
-    parts.headGroup.add(hairGroup);
-
-    // ======================== CUERPO POR ETAPA ========================
-    {
-      // Etapas 1–4: Cuerpo completo articulado con ropa de la paleta (#3A7CA5, #B7DFF2, #BFA57A, #1A3D5A)
-      const outfitMat =
-        stage.index === 4
-          ? navyKnitMat
-          : stage.index === 2
-          ? skySwaddleMat
-          : ceruleanKnitMat;
-      const pantsMat = stage.index >= 3 ? sandMat : outfitMat;
-
-      const torsoLen = stage.standing ? 0.56 : 0.48;
-      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.37, torsoLen, 20, 32), outfitMat);
-      torso.scale.set(1.04, 1.0, 0.92);
-      parts.torsoGroup.add(torso);
-
-      // Cuellito crema
-      const neckTrim = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.055, 12, 24), creamMat);
-      neckTrim.rotation.x = Math.PI / 2;
-      neckTrim.position.set(0, torsoLen * 0.5 + 0.22, 0.02);
-      parts.torsoGroup.add(neckTrim);
-
-      // Detalle frontal según etapa (botones arena en lactante, bolsillo jardinera en 3-6m, franja celeste en 12m)
-      if (stage.index === 1) {
-        for (let b = 0; b < 3; b++) {
-          const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.02, 14), goldMat);
-          btn.rotation.x = Math.PI / 2;
-          btn.position.set(0, 0.18 - b * 0.16, 0.36);
-          parts.torsoGroup.add(btn);
+        mesh.position.sub(pivot);
+        if(key==='head' && (c===7||c===8)){
+          const eye=eyes[x<0?0:1];
+          mesh.position.sub(eye.position);
+          eye.add(mesh);
+        } else group.add(mesh);
+        if(key!=='head'||node!==nodes[0])continue;
+        const face=mesh.geometry=new T.SphereGeometry(1,96,72);
+        const p=face.attributes.position, colors=[];
+        for(let i=0;i<p.count;i++){
+          const u=p.getX(i),v=p.getY(i),w=p.getZ(i);
+          const blush=Math.exp(-((Math.abs(u)-.55)**2+(v+.29)**2)*17)*Math.max(w,0);
+          const nose=.105*Math.exp(-((u*8)**2+((v+.23)*9)**2))*Math.max(w,0);
+          p.setZ(i,w+.065*blush+nose);
+          colors.push(...mats[0].color.clone().lerp(mats[6].color,blush*.46+nose*2).toArray());
         }
-      } else if (stage.index === 2) {
-        const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, 0.06), skySwaddleMat);
-        pocket.position.set(0, 0.04, 0.34);
-        parts.torsoGroup.add(pocket);
-      } else if (stage.index === 4) {
-        const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.355, 0.045, 12, 28), skySwaddleMat);
-        stripe.rotation.x = Math.PI / 2;
-        stripe.position.set(0, 0.08, 0);
-        parts.torsoGroup.add(stripe);
+        face.computeVertexNormals();
+        face.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+        mesh.material=new T.MeshStandardMaterial({vertexColors:true,roughness:.73});
+        const arc=(u,v,width,bend,mat,r)=>{
+          const points=Array.from({length:17},(_,j)=>{
+            const t=j/8-1,X=u+t*width,Y=v-bend*(1-t*t);
+            return new T.Vector3(X*a,Y*b,h*Math.sqrt(1-X*X-Y*Y)+.009);
+          });
+          group.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(points),24,r,8,false),mats[mat]));
+        };
+        if(!stage.index)for(const s of [-1,1])arc(s*.38,-.065,.155,.055,1,.011);
+        arc(0,-.356,.147,stage.index ? .084 : .04,6,.012);
       }
-
-      // Cojín tejido arena para etapa Explorador (3-6m)
-      if (stage.onPillow) {
-        const pillow = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.82, 0.24, 32), sandMat);
-        pillow.position.set(0, -0.58, 0.04);
-        parts.torsoGroup.add(pillow);
-      }
-
-      // Brazos articulados con manitos regordetas
-      [-1, 1].forEach((side) => {
-        const armGrp = side < 0 ? parts.leftArm : parts.rightArm;
-        const sleeveMat = stage.index === 2 ? creamMat : stage.index === 4 ? skySwaddleMat : outfitMat;
-        const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.24, 12, 18), sleeveMat);
-        sleeve.position.set(0, -0.15, 0);
-        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.028, 10, 18), creamMat);
-        cuff.rotation.x = Math.PI / 2;
-        cuff.position.set(0, -0.28, 0);
-        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 14), skinMat);
-        hand.position.set(0, -0.35, 0.02);
-
-        armGrp.add(sleeve, cuff, hand);
-        armGrp.position.set(side * 0.42, 0.22, 0.04);
-        armGrp.rotation.z = side * (stage.standing ? 0.65 : 0.55);
-        parts.torsoGroup.add(armGrp);
-      });
-
-      // Piernitas articuladas con piececitos o botitas crema
-      [-1, 1].forEach((side) => {
-        const legGrp = side < 0 ? parts.leftLeg : parts.rightLeg;
-        const legLen = stage.standing ? 0.34 : 0.28;
-        const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, legLen, 12, 18), pantsMat);
-        leg.position.set(0, -legLen * 0.55, 0);
-
-        const footMat = stage.standing ? creamMat : skinMat;
-        const foot = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 14), footMat);
-        foot.scale.set(0.95, 0.78, 1.32);
-        foot.position.set(0, -legLen - 0.08, 0.06);
-        legGrp.add(leg, foot);
-
-        if (stage.sitting) {
-          legGrp.position.set(side * 0.22, -0.34, 0.14);
-          legGrp.rotation.x = -Math.PI / 2.25;
-          legGrp.rotation.z = side * -0.24;
-        } else if (stage.standing) {
-          legGrp.position.set(side * 0.19, -0.38, 0);
-        } else {
-          legGrp.position.set(side * 0.21, -0.34, 0.1);
-          legGrp.rotation.x = -0.68;
-          legGrp.rotation.z = side * -0.2;
-        }
-        parts.torsoGroup.add(legGrp);
-      });
-
-      parts.torsoGroup.position.set(0, stage.standing ? -0.14 : -0.3, 0);
-      parts.headGroup.position.set(0, stage.standing ? 0.68 : 0.54, 0.03);
-      baby.add(parts.torsoGroup, parts.headGroup);
     }
-
-    // ---- LUNA CRECIENTE Y ESTRELLITAS 5 PUNTAS EN 3D REAL ----
-    const moon = new THREE.Mesh(createCrescentMoonGeometry(THREE), goldMat);
-    moon.position.set(1.18, 0.72, -0.35);
-    moon.rotation.z = -0.35;
-    root.add(moon);
-    parts.floaters.push({ mesh: moon, baseY: 0.72, phase: 0, spin: 0.45 });
-
-    const starGeo = createFivePointStarGeometry(THREE, 0.1, 0.045, 0.035);
-    const starPositions = [
-      [-1.15, 0.66, -0.25, goldMat, 1.0],
-      [1.06, -0.18, 0.25, skyStarMat, 0.8],
-      [-0.98, -0.28, 0.3, skyStarMat, 0.72],
-      [0.45, 1.06, -0.5, goldMat, 0.65],
-    ];
-    starPositions.forEach(([x, y, z, mat, sc], idx) => {
-      const star = new THREE.Mesh(starGeo, mat);
-      star.position.set(x, y, z);
-      star.scale.setScalar(sc);
-      root.add(star);
-      parts.floaters.push({ mesh: star, baseY: y, phase: (idx + 1) * 1.35, spin: 0.9 });
-    });
-
-    return { root, parts };
+    parts.headGroup=parts.head;
+    parts.torsoGroup=parts.body;
+    return {root,parts};
   }
 
   // ==========================================================================
@@ -841,14 +357,10 @@
   }
 
   function preview(container,stage) {
-    const img = new Image();
-    img.src = './assets/baby3d/stage-' + ['0-newborn','1-infant','2-explorer','3-sitter','4-toddler'][stage.index] + '.jpg';
-    img.alt = stage.name + ' · Vista previa sin 3D';
-    container.replaceChildren(img);
-
-    document.getElementById('baby3d-stage-sub').textContent = 'Vista previa estática · 3D no disponible';
+    container.textContent = 'Vista 3D no disponible en este dispositivo';
     return stage;
   }
+
   function mountBaby3D(container, ageDays) {
     if (!container) return getGrowthStage(ageDays);
     const stage = getGrowthStage(ageDays);
@@ -933,13 +445,7 @@
     scene.add(rimLight);
 
     // Cache de texturas tejidas procedurales
-    const texCache = {
-      skyKnit: createKnitTextures(THREE, '#b7dff2', 'rgba(58, 124, 165, 0.24)', null),
-      ceruleanKnit: createKnitTextures(THREE, '#3a7ca5', 'rgba(26, 61, 90, 0.26)', null),
-      navyKnit: createKnitTextures(THREE, '#1a3d5a', 'rgba(10, 28, 44, 0.34)', null),
-      sandKnit: createKnitTextures(THREE, '#bfa57a', 'rgba(130, 104, 65, 0.24)', null),
-      shadow: createSoftShadowTexture(THREE),
-    };
+    const texCache = {knit:createKnitTextures(THREE, '#ffffff', '#ededed', null)};
 
     const built = buildBabySceneModel(THREE, stage, texCache);
     scene.add(built.root);
@@ -952,7 +458,6 @@
     let movedDist = 0;
     let lastX = 0;
     let lastY = 0;
-
 
     let fixed = false;
     const onDown = (e) => {
@@ -1071,31 +576,14 @@
         for (const eye of parts.eyes) eye.scale.y = eyeY;
       }
 
-      // Animaciones vivas por etapa
-      if (!parts.stage.swaddled) {
-        if (parts.stage.clapping) {
-          const clap = Math.abs(Math.sin(t * 4.2));
-          parts.leftArm.rotation.y = 0.65 - clap * 0.35;
-          parts.rightArm.rotation.y = -0.65 + clap * 0.35;
-          parts.leftArm.rotation.x = -0.75;
-          parts.rightArm.rotation.x = -0.75;
-        } else if (parts.stage.standing) {
-          parts.leftArm.rotation.z = -0.78 - Math.sin(t * 2.6) * 0.16;
-          parts.rightArm.rotation.z = 0.78 + Math.sin(t * 2.6) * 0.16;
-          parts.leftLeg.rotation.x = Math.sin(t * 2.6) * 0.18;
-          parts.rightLeg.rotation.x = -Math.sin(t * 2.6) * 0.18;
-        } else {
-          parts.leftArm.rotation.z = -0.58 - Math.sin(t * 2.6) * 0.22;
-          parts.rightArm.rotation.z = 0.58 + Math.sin(t * 2.6 + 0.7) * 0.22;
-          parts.leftLeg.rotation.x = -0.68 + Math.sin(t * 3.0) * 0.18;
-          parts.rightLeg.rotation.x = -0.68 - Math.sin(t * 3.0) * 0.18;
+      if(parts.stage.index){
+        const i=parts.stage.index, wave=Math.sin(t*2.6);
+        const clap=(1+Math.sin(t*4))*.5;
+        for(const [side,arm,leg] of [[-1,parts.armL,parts.legL],[1,parts.armR,parts.legR]]){
+          arm.rotation.z=side*wave*(i===2 ? .23 : .09);
+          arm.rotation.y=i===3?-side*.32*clap:side*.09*wave;
+          leg.rotation.x=side*wave*(i===1 ? .3 : i===4 ? .16 : .045);
         }
-      }
-
-      // Luna y estrellitas 5 puntas flotando suavemente
-      for (const fl of parts.floaters) {
-        fl.mesh.position.y = fl.baseY + Math.sin(t * 1.55 + fl.phase) * 0.075;
-        fl.mesh.rotation.y = t * fl.spin + fl.phase;
       }
 
       renderer.render(scene, camera);

@@ -523,7 +523,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=fa76c5e820c6fbc0');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=45f4eefb85f9bc75');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -1736,7 +1736,7 @@
         : realAge ? `Hoy: ${formatDaysHuman(realDays)} (edad real)` : "Edad de ejemplo";
     }
     if ($('baby3d-stage').querySelector('img')) $('baby3d-stage-sub').textContent = 'Vista previa estática · 3D no disponible';
-    CB.dashboard.showStage(stage.index);
+
     if ($('baby3d-age-slider')) {
       $('baby3d-age-slider').value = String(Math.min(365, Math.max(0, displayDays)));
     }
@@ -5349,12 +5349,6 @@
       simulate: days => { state.baby3dSimulatedDays = days; renderControlElian(); }
     });
     let stageFrame;
-    $('growth-stages').addEventListener('click', e => {
-      const button = e.target.closest('button[data-days]');
-      if (!button) return;
-      $('baby3d-age-slider').value = button.dataset.days;
-      $('baby3d-age-slider').dispatchEvent(new Event('input'));
-    });
     $('baby3d-age-slider')?.addEventListener('input', (e) => {
       state.baby3dSimulatedDays = Number(e.target.value);
       cancelAnimationFrame(stageFrame);

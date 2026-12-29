@@ -1,10 +1,10 @@
 <!doctype html><meta charset="utf-8"><base href="../"><title>Pruebas ELIAN</title>
 <pre id="report">RUNNING</pre>
-<div hidden id="growth-stages"></div><div hidden id="day-title"></div><div hidden id="day-last"></div><div hidden id="day-routine"></div><progress hidden id="day-progress" max="2"></progress>
+<div hidden id="day-title"></div><div hidden id="day-last"></div><div hidden id="day-routine"></div><progress hidden id="day-progress" max="2"></progress>
 <script src="./js/schedule.js"></script><script src="./js/inventory.js"></script>
 <script src="./js/outbox.js"></script><script src="./js/storage.js"></script>
 <script src="./js/notifications.js"></script>
-<script src="./js/baby3d.js"></script><script src="./js/dashboard.js"></script>
+<script src="./js/three.r160.min.js"></script><script src="./js/baby3d.js"></script><script src="./js/dashboard.js"></script>
 <script type="module">
 const tick=setInterval(()=>{}, 4); await (async () => {
   const {inventory, outbox, dashboard, baby3d, storage} = window.CuidadoBebe;
@@ -23,10 +23,11 @@ const tick=setInterval(()=>{}, 4); await (async () => {
   inventory.adjust(supplies,'diaper'); check(!inventory.adjust(supplies,'diaper'),'Pañales sin saldo');
   dashboard.render([],[],2,()=>{});
   check(document.querySelector('progress').value===2,'Resumen');
+  const viewer = document.createElement('div'); viewer.hidden = true; document.body.append(viewer);
   [0,29,91,181,271].forEach((day,i)=>{
-    dashboard.showStage(baby3d.getGrowthStage(day).index);
-    check(document.querySelectorAll('[aria-pressed=true]').length===1 && document.querySelectorAll('button')[i].ariaPressed==='true','Etapa '+i);
+    check(baby3d.mountBaby3D(viewer,day).index===i && viewer.querySelector('canvas'),'Etapa '+i);
   });
+  baby3d.destroyBaby3D(); viewer.remove();
   const owner=crypto.randomUUID(), id=crypto.randomUUID();
   await outbox.enqueue({type:'sleep'},owner,id);
   check(!(await outbox.list(owner+'x')).length,'Aislamiento de cuentas');

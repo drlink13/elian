@@ -2,7 +2,7 @@
 const SUPABASE_URL = 'https://eusrnvgokdhmmuahzcet.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_zYyrows72Inz4KJnURnQyw_kkLVPi0m';
 const SW_AUTH_CACHE = 'elian-sw-auth-v1';
-const APP_SHELL_CACHE = 'elian-app-shell-v20261228-1';
+const APP_SHELL_CACHE = 'elian-app-shell-v20261229-1';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',

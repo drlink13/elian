@@ -2,7 +2,7 @@
 const SUPABASE_URL = 'https://eusrnvgokdhmmuahzcet.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_zYyrows72Inz4KJnURnQyw_kkLVPi0m';
 const SW_AUTH_CACHE = 'elian-sw-auth-v1';
-const APP_SHELL_CACHE = 'elian-app-shell-v1740b69706fd9cf3';
+const APP_SHELL_CACHE = 'elian-app-shell-va2ce054f3ce794ad';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
@@ -17,6 +17,7 @@ const APP_SHELL_ASSETS = [
   './js/storage.js',
   './js/charts.js',
   './js/baby3d.js',
+  './js/three.r160.min.js',
   './js/whitenoise.js',
   './js/app.js',
   './icons/icon-192.png',

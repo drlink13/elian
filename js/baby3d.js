@@ -486,7 +486,12 @@
         const shineSmall = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.019, 10, 10), whiteMat);
         shineSmall.position.set(-hr * 0.035, -hr * 0.032, hr * 0.102);
 
-        eyeWrap.add(sclera, iris, shineBig, shineSmall);
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(hr*.073,18,14), eyeMat);
+        pupil.scale.z = .42;
+        pupil.position.z = hr*.094;
+        iris.material = new THREE.MeshPhysicalMaterial({color:0x795038,roughness:.26,clearcoat:.65});
+        shineBig.position.z = shineSmall.position.z = hr*.125;
+        eyeWrap.add(sclera, iris, pupil, shineBig, shineSmall);
         parts.headGroup.add(eyeWrap);
         parts.eyes.push(eyeWrap);
       });
@@ -515,36 +520,38 @@
 
     // Cabello 3D esculpido (crece de mechoncito suave en RN a cabellera esponjosa en 12m)
     const hairGroup = new THREE.Group();
-    const lockSpecs =
-      stage.hairLevel === 0
-        ? [
-            [0, hr * 0.95, 0.12, 0.16, 0.1, 0.13, 0.2],
-            [0.13, hr * 0.91, 0.08, 0.12, 0.08, 0.11, -0.35],
-            [-0.12, hr * 0.92, 0.06, 0.11, 0.08, 0.1, 0.3],
-          ]
-        : [
-            [0, hr * 0.96, 0.14, 0.22, 0.13, 0.18, 0.18],
-            [0.2, hr * 0.88, 0.12, 0.18, 0.12, 0.16, -0.35],
-            [-0.2, hr * 0.88, 0.12, 0.18, 0.12, 0.16, 0.35],
-            [0.34, hr * 0.72, 0.02, 0.16, 0.13, 0.16, -0.5],
-            [-0.34, hr * 0.72, 0.02, 0.16, 0.13, 0.16, 0.5],
-          ];
-
-    for (const [x, y, z, sx, sy, sz, rz] of lockSpecs) {
-      const lock = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 14), hairMat);
-      lock.scale.set(sx, sy, sz);
-      lock.position.set(x, y, z);
-      lock.rotation.z = rz;
-      hairGroup.add(lock);
+    // Curvas y radios de Blender, Higgsfield 3D Jutsu · Elian, revisión 1
+    const locks = [[[-0.3144,0.9123,-0.2623,0.015],[-0.418,0.9363,-0.1045,0.0783],[-0.5147,0.9181,0.053,0.1087],[-0.5984,0.86,0.1981,0.1262],[-0.6652,0.7703,0.3214,0.132],[-0.7138,0.6606,0.4179,0.1262],[-0.7455,0.5417,0.4876,0.1087],[-0.7642,0.421,0.5323,0.0783],[-0.776,0.3026,0.5534,0.015]],[[-0.1883,0.9439,-0.2714,0.015],[-0.2834,0.9853,-0.1207,0.0783],[-0.3716,0.99,0.0359,0.1087],[-0.4468,0.9576,0.1885,0.1262],[-0.5051,0.8926,0.3283,0.132],[-0.5452,0.8023,0.4494,0.1262],[-0.5684,0.6943,0.5487,0.1087],[-0.5787,0.5751,0.6249,0.0783],[-0.582,0.4496,0.6776,0.015]],[[-0.0622,0.9592,-0.2758,0.015],[-0.1488,1.0153,-0.1217,0.0783],[-0.2285,1.0349,0.0428,0.1087],[-0.2952,1.0157,0.208,0.1262],[-0.3451,0.9598,0.3641,0.132],[-0.3767,0.8728,0.5035,0.1262],[-0.3914,0.7615,0.6208,0.1087],[-0.3932,0.6329,0.7126,0.0783],[-0.388,0.4939,0.7781,0.015]],[[0.0639,0.9591,-0.2758,0.015],[-0.0143,1.0289,-0.0978,0.0783],[-0.0854,1.0542,0.0956,0.1087],[-0.1437,1.0305,0.2915,0.1262],[-0.185,0.959,0.4762,0.132],[-0.2082,0.8459,0.6379,0.1262],[-0.2144,0.7002,0.7676,0.1087],[-0.2077,0.5325,0.8604,0.0783],[-0.194,0.3538,0.915,0.015]],[[0.19,0.9435,-0.2713,0.015],[0.1203,1.0204,-0.1108,0.0783],[0.0576,1.0584,0.0675,0.1087],[0.0079,1.0514,0.2523,0.1262],[-0.025,0.9987,0.4309,0.132],[-0.0396,0.9043,0.5914,0.1262],[-0.0374,0.776,0.7244,0.1087],[-0.0222,0.6237,0.824,0.0783],[0,0.4583,0.8888,0.015]],[[0.3161,0.9118,-0.2622,0.015],[0.2549,0.9936,-0.1182,0.0783],[0.2007,1.0409,0.045,0.1087],[0.1594,1.0462,0.2173,0.1262],[0.1351,1.0072,0.3865,0.132],[0.1289,0.9268,0.5406,0.1262],[0.1397,0.8119,0.6696,0.1087],[0.1633,0.6724,0.7673,0.0783],[0.194,0.5194,0.8322,0.015]],[[0.4422,0.862,-0.2479,0.015],[0.3895,0.95,-0.095,0.0783],[0.3438,0.998,0.0806,0.1087],[0.311,0.9968,0.2662,0.1262],[0.2951,0.9435,0.4456,0.132],[0.2975,0.8423,0.6033,0.1262],[0.3167,0.7029,0.7264,0.1087],[0.3489,0.539,0.8075,0.0783],[0.388,0.366,0.8459,0.015]],[[0.5683,0.7908,-0.2274,0.015],[0.5241,0.8795,-0.1013,0.0783],[0.4869,0.9345,0.0475,0.1087],[0.4626,0.9454,0.2076,0.1262],[0.4552,0.9081,0.3643,0.132],[0.466,0.8252,0.5024,0.1262],[0.4937,0.7053,0.609,0.1087],[0.5344,0.5616,0.6761,0.0783],[0.582,0.4095,0.7026,0.015]],[[0.6944,0.6916,-0.1989,0.015],[0.6587,0.7787,-0.1073,0.0783],[0.6299,0.8388,0.0052,0.1087],[0.6141,0.8608,0.1295,0.1262],[0.6152,0.8392,0.2527,0.132],[0.6345,0.7744,0.3604,0.1262],[0.6707,0.673,0.4397,0.1087],[0.7199,0.5463,0.4809,0.0783],[0.776,0.4092,0.48,0.015]]];
+    const reach = Math.min(4, stage.hairLevel + 1);
+    for (const points of locks.slice(4 - reach, 5 + reach)) {
+      const spine = new THREE.CatmullRomCurve3(points.map(([x,y,z]) => new THREE.Vector3(x,y,z)));
+      const geometry = new THREE.TubeGeometry(spine, 24, 1, 10, false);
+      const pos = geometry.attributes.position;
+      const vertex = new THREE.Vector3();
+      for (let i = 0; i <= 24; i++) {
+        const center = spine.getPointAt(i / 24);
+        const k = i / 3, j = Math.min(7, Math.floor(k));
+        const radius = THREE.MathUtils.lerp(points[j][3],points[j+1][3],k-j);
+        for(let n=0; n<=10; n++){
+          const index = i*11+n;
+          vertex.fromBufferAttribute(pos,index).sub(center).multiplyScalar(radius).add(center);
+          pos.setXYZ(index,vertex.x,vertex.y,vertex.z);
+        }
+      }
+      geometry.computeVertexNormals();
+      const strand = new THREE.Mesh(geometry,hairMat);
+      strand.scale.setScalar(hr);
+      strand.rotation.x = stage.hairLevel ? 0 : -0.42;
+      hairGroup.add(strand);
     }
 
     if (stage.hairLevel >= 1) {
       const hairCap = new THREE.Mesh(
-        new THREE.SphereGeometry(hr * 1.015, 28, 22, 0, Math.PI * 2, 0, Math.PI * (0.44 + stage.hairLevel * 0.035)),
+        new THREE.SphereGeometry(hr * 1.015, 28, 22, 0, Math.PI * 2, 0, Math.PI * (0.34 + stage.hairLevel * 0.016)),
         hairMat
       );
       hairCap.position.set(0, 0.03, -0.04);
-      hairCap.rotation.x = -0.22;
+      hairCap.rotation.x = -0.49;
       hairGroup.add(hairCap);
     }
     parts.headGroup.add(hairGroup);
@@ -710,7 +717,7 @@
   let ctx3d = null;
   let threeLoadPromise = null;
   let pendingMount = null;
-  const THREE_CDN_URL = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
+  const THREE_CDN_URL = './js/three.r160.min.js';
 
   function ensureThreeLoaded() {
     if (global.THREE) return Promise.resolve(global.THREE);
@@ -728,6 +735,7 @@
       s.dataset.threeLazy = '1';
       s.onload = () => (global.THREE ? resolve(global.THREE) : reject(new Error('Three.js no disponible')));
       s.onerror = (e) => {
+        s.remove();
         threeLoadPromise = null;
         reject(e);
       };
@@ -770,6 +778,15 @@
     ctx3d.renderer.setSize(w, h, true);
   }
 
+  function preview(container,stage) {
+    const img = new Image();
+    img.src = './assets/baby3d/stage-' + ['0-newborn','1-infant','2-explorer','3-sitter','4-toddler'][stage.index] + '.jpg';
+    img.alt = stage.name + ' · Vista previa sin 3D';
+    container.replaceChildren(img);
+    document.querySelector('.view-controls').hidden = true;
+    document.getElementById('baby3d-stage-sub').textContent = 'Vista previa estática · 3D no disponible';
+    return stage;
+  }
   function mountBaby3D(container, ageDays) {
     if (!container) return getGrowthStage(ageDays);
     const stage = getGrowthStage(ageDays);
@@ -789,10 +806,7 @@
           }
         })
         .catch(() => {
-          if (container.isConnected) {
-            container.innerHTML =
-              '<div class="baby3d-loading" style="display:flex;align-items:center;justify-content:center;height:100%;min-height:240px;color:var(--text-secondary);font-size:0.84rem;text-align:center;padding:16px;">Modelo 3D no disponible sin conexión</div>';
-          }
+          if (container.isConnected && !ctx3d) preview(container,stage);
         });
       return stage;
     }
@@ -806,6 +820,7 @@
         return stage;
       }
       ctx3d.scene.remove(ctx3d.babyRoot);
+      ctx3d.babyRoot.traverse(node => { node.geometry?.dispose(); node.material?.dispose?.(); });
       const rebuilt = buildBabySceneModel(THREE, stage, ctx3d.texCache);
       ctx3d.babyRoot = rebuilt.root;
       ctx3d.parts = rebuilt.parts;
@@ -827,7 +842,10 @@
     camera.position.set(0, 0.28, 4.75);
     camera.lookAt(0, -0.06, 0);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    let renderer;
+    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' }); }
+    catch { return preview(container,stage); }
+    document.querySelector('.view-controls').hidden = false;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(initW, initH, true);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -873,7 +891,10 @@
     let lastX = 0;
     let lastY = 0;
 
+    let fixed = false, orbit = false;
     const onDown = (e) => {
+      fixed = true;
+      orbit = false;
       isDragging = true;
       movedDist = 0;
       lastX = e.touches ? e.touches[0].clientX : e.clientX;
@@ -930,6 +951,18 @@
       camera,
       renderer,
       texCache,
+      view(action) {
+        fixed = true;
+        orbit = action === 'orbit' && !orbit;
+        velY = 0;
+        if (action === 'front') { rotY = rotX = 0; camera.zoom = 1; fixed = false; }
+        if (action === 'side') rotY = Math.PI / 2;
+        if (action === 'back') rotY = Math.PI;
+        if (action === 'closer') camera.zoom = Math.min(1.65, camera.zoom + .15);
+        if (action === 'farther') camera.zoom = Math.max(.7, camera.zoom - .15);
+        camera.updateProjectionMatrix();
+        return orbit;
+      },
       babyRoot: built.root,
       parts: built.parts,
       stage,
@@ -960,7 +993,8 @@
         velY *= 0.94;
         rotY += velY;
         rotX *= 0.92;
-        if (Math.abs(velY) < 0.0008) {
+        if (orbit) rotY += .018;
+        if (!fixed && Math.abs(velY) < 0.0008) {
           const idleTarget = Math.sin(t * 0.55) * 0.28;
           rotY += (idleTarget - rotY) * 0.018;
         }
@@ -1022,6 +1056,7 @@
   }
 
   CB.baby3d = {
+    view: action => ctx3d?.view(action),
     getGrowthStage,
     getWhoReferenceBoys,
     mountBaby3D,

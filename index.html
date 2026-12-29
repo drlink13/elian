@@ -11,11 +11,11 @@
   <meta name="apple-mobile-web-app-title" content="Elian" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-  <link rel="manifest" href="./manifest.json?v=1740b69706fd9cf3" />
+  <link rel="manifest" href="./manifest.json?v=a2ce054f3ce794ad" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,800;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=1740b69706fd9cf3" />
+  <link rel="stylesheet" href="./styles.css?v=a2ce054f3ce794ad" />
 </head>
 <body>
   <!-- ====================================================================
@@ -112,6 +112,7 @@
            ================================================================ -->
       <button id="pending-sync" type="button" hidden></button>
       <section id="tab-dashboard" class="tab-panel">
+        <div class="today-tools"><button data-quick="feeding">+ Comida</button><button data-quick="diaper">+ Pañal</button><button data-quick="sleep">+ Sueño</button><button id="open-studio">Control ›</button></div>
         <section class="day-summary" aria-label="Resumen de hoy">
           <div><strong id="day-title">Hoy</strong><small id="day-last"></small></div>
           <div><span id="day-routine"></span><progress id="day-progress" max="2" value="0" aria-label="Rutinas de hoy"></progress></div>
@@ -371,9 +372,18 @@
       <section id="tab-control" class="tab-panel hidden">
         <!-- Escenario 3D interactivo de Elian -->
         <div class="card baby3d-hero-card">
+          <div class="studio-tabs"><button id="mode-avatar" aria-pressed="true">Avatar 3D</button><button id="mode-records" aria-pressed="false">Mi evolución</button></div>
+          <div id="measure-studio" hidden>
+            <div class="studio-fields"><select id="measure-field" aria-label="Medida"><option value="weightKg">Peso</option><option value="heightCm">Estatura</option><option value="headCm">Perímetro craneal</option></select><button id="measure-add">+ Medir</button></div>
+            <div id="measure-summary" aria-live="polite"></div>
+            <svg id="measure-chart" viewBox="0 0 320 104" role="img" aria-label="Historial de mediciones"></svg>
+            <div id="measure-nav"><button id="measure-prev" aria-label="Anterior">‹</button><select id="measure-date" aria-label="Fecha de medición"></select><button id="measure-next" aria-label="Siguiente">›</button></div>
+            <button id="measure-avatar">Ver avatar a esta edad</button>
+          </div>
+          <div id="avatar-studio">
           <div class="baby3d-header">
             <div>
-              <span class="baby3d-kicker">Control Elian · Avatar 3D</span>
+              <span class="baby3d-kicker">Elian · Primer año</span>
               <h2 id="baby3d-stage-title">Recién nacido · 4 días</h2>
               <p id="baby3d-stage-sub">Arrullado · Arrastra para girar 360°</p>
             </div>
@@ -383,6 +393,9 @@
           <div id="baby3d-stage" class="baby3d-stage" aria-label="Representación 3D animada de Elian"></div>
 
           <!-- Simulador de crecimiento (por defecto siempre en su edad real) -->
+          <div class="view-controls" aria-label="Cámara 3D">
+              <button data-camera="front">Inicio</button><button data-camera="side">Perfil</button><button data-camera="back">Espalda</button><button data-camera="orbit" aria-pressed="false">360°</button><button data-camera="farther" aria-label="Alejar">−</button><button data-camera="closer" aria-label="Acercar">+</button>
+          </div>
           <div class="baby3d-sim-bar">
             <div class="baby3d-sim-labels">
               <span>Crecimiento en el tiempo</span>
@@ -400,6 +413,7 @@
           </div>
 
           <!-- Accesos rápidos a las 4 métricas corporales -->
+          </div>
           <div class="control-quick-pills">
             <button type="button" class="control-pill" id="ctrl-pill-weight">
               <span>Peso</span>
@@ -1167,15 +1181,15 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script defer src="./js/schedule.js?v=1740b69706fd9cf3"></script>
-  <script defer src="./js/notifications.js?v=1740b69706fd9cf3"></script>
-  <script defer src="./js/inventory.js?v=1740b69706fd9cf3"></script>
-  <script defer src="./js/outbox.js?v=1740b69706fd9cf3"></script>
-  <script defer src="./js/dashboard.js?v=1740b69706fd9cf3"></script>
-  <script defer src="./js/storage.js?v=1740b69706fd9cf3"></script>
-  <script defer src="./js/charts.js?v=1740b69706fd9cf3"></script>
-  <script defer src="./js/baby3d.js?v=1740b69706fd9cf3"></script>
-  <script defer src="./js/whitenoise.js?v=1740b69706fd9cf3"></script>
-  <script defer src="./js/app.js?v=1740b69706fd9cf3"></script>
+  <script defer src="./js/schedule.js?v=a2ce054f3ce794ad"></script>
+  <script defer src="./js/notifications.js?v=a2ce054f3ce794ad"></script>
+  <script defer src="./js/inventory.js?v=a2ce054f3ce794ad"></script>
+  <script defer src="./js/outbox.js?v=a2ce054f3ce794ad"></script>
+  <script defer src="./js/dashboard.js?v=a2ce054f3ce794ad"></script>
+  <script defer src="./js/storage.js?v=a2ce054f3ce794ad"></script>
+  <script defer src="./js/charts.js?v=a2ce054f3ce794ad"></script>
+  <script defer src="./js/baby3d.js?v=a2ce054f3ce794ad"></script>
+  <script defer src="./js/whitenoise.js?v=a2ce054f3ce794ad"></script>
+  <script defer src="./js/app.js?v=a2ce054f3ce794ad"></script>
 </body>
 </html>

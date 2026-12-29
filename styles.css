@@ -4333,3 +4333,31 @@ button {
 @media (prefers-reduced-motion:reduce) {
   #growth-stages button, .tab-panel, .card, .alerts-banner { animation:none!important; transition:none!important; }
 }
+/* Control · Estudio */
+.today-tools,.studio-tabs,.view-controls,.studio-fields,#measure-nav {
+ display:flex; align-items:center; gap:5px; margin:0 0 14px;
+}
+.today-tools button,.baby3d-hero-card :is(.studio-tabs,.view-controls,.studio-fields,#measure-nav) button,#measure-avatar {
+ flex:1; min-height:44px; background:var(--bg-surface); color:var(--text-primary); font-size:.82rem; line-height:1.2;
+ font-family:inherit; font-weight:600; padding:6px 4px; border:1px solid var(--border-hairline); border-radius:14px; cursor:pointer;
+}
+.today-tools button { font-size:clamp(11px,3vw,14px); box-shadow:0 4px 14px #15364309; }
+#open-studio,#measure-avatar,#measure-add,.baby3d-hero-card .studio-tabs button[aria-pressed=true],.baby3d-hero-card .view-controls button[aria-pressed=true] {
+ background:linear-gradient(115deg,#17455b,#166b72); color:white; border-color:transparent;
+}
+.studio-tabs,.view-controls { background:var(--bg-subtle); border-radius:18px; padding:4px; }
+.baby3d-hero-card .studio-tabs button,.baby3d-hero-card .view-controls button { background:transparent; border:0; }
+.baby3d-hero-card .view-controls button { font-size:clamp(10px,2.75vw,13px); padding:1px; }
+.baby3d-hero-card .view-controls button:nth-last-child(-n+2) { font-size:21px; flex:.72; }
+.baby3d-hero-card .baby3d-stage { height:clamp(260px,35vh,405px); background:radial-gradient(ellipse at 50% 39%,#fffaf0,#d5ebe9 64%,#accdce); }
+[data-theme=night] .baby3d-hero-card .baby3d-stage { background:radial-gradient(ellipse at 50% 40%,#305766,#112638); }
+#measure-studio { padding:10px 2px 20px; color:var(--text-secondary); }
+#measure-studio select { width:68%; min-width:0; font-size:14px; border-radius:12px; padding:10px; color:var(--text-primary); background:var(--bg-input); border:1px solid var(--border-hairline); }
+#measure-summary { font-size:.85rem; padding:10px 0; }
+#measure-summary strong { display:block; font:600 2.2rem Fraunces,serif; color:var(--text-primary); }
+#measure-chart { width:100%; color:var(--accent); background:repeating-linear-gradient(0deg,var(--bg-subtle),var(--bg-subtle) 1px,transparent 1px,transparent 25%); margin-bottom:15px; }
+#measure-chart circle { cursor:pointer; }
+#measure-avatar { width:100%; }
+#measure-nav button:disabled { opacity:.4; }
+.baby3d-hero-card [hidden] { display:none!important; }
+.baby3d-stage img { width:100%; height:100%; object-fit:contain; }

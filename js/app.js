@@ -523,7 +523,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=1740b69706fd9cf3');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=a2ce054f3ce794ad');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -1711,12 +1711,14 @@
     return `${m} ${m === 1 ? 'mes' : 'meses'}${r > 2 ? ` ${r}d` : ''}`;
   }
 
+  let refreshStudio;
   function renderControlElian() {
+    refreshStudio?.();
     if (!state.data) return;
     const realAge = computeBabyAge(state.data.settings.babyBirthDate);
     const realDays = realAge ? realAge.days : 4;
     const displayDays = state.baby3dSimulatedDays != null ? state.baby3dSimulatedDays : realDays;
-    const isSimulating = state.baby3dSimulatedDays != null && state.baby3dSimulatedDays !== realDays;
+    const isSimulating = state.baby3dSimulatedDays != null && (!realAge || state.baby3dSimulatedDays !== realDays);
 
     const stage = CB.baby3d.mountBaby3D($('baby3d-stage'), displayDays) || CB.baby3d.getGrowthStage(displayDays);
 
@@ -1731,8 +1733,9 @@
     if ($('baby3d-sim-label')) {
       $('baby3d-sim-label').textContent = isSimulating
         ? `Simulando: ${formatDaysHuman(displayDays)}`
-        : `Hoy: ${formatDaysHuman(realDays)} (edad real)`;
+        : realAge ? `Hoy: ${formatDaysHuman(realDays)} (edad real)` : "Edad de ejemplo";
     }
+    if ($('baby3d-stage').querySelector('img')) $('baby3d-stage-sub').textContent = 'Vista previa estática · 3D no disponible';
     CB.dashboard.showStage(stage.index);
     if ($('baby3d-age-slider')) {
       $('baby3d-age-slider').value = String(Math.min(365, Math.max(0, displayDays)));
@@ -5339,6 +5342,12 @@
     document.querySelectorAll('[data-control-view]').forEach((btn) => {
       btn.addEventListener('click', () => switchControlView(btn.dataset.controlView));
     });
+    refreshStudio = CB.dashboard.studio({
+      data: () => state.data,
+      open: () => switchTab('control'),
+      add: () => openLogModal('growth'),
+      simulate: days => { state.baby3dSimulatedDays = days; renderControlElian(); }
+    });
     let stageFrame;
     $('growth-stages').addEventListener('click', e => {
       const button = e.target.closest('button[data-days]');
@@ -6873,6 +6882,16 @@
   async function bootstrap() {
     $('pending-sync').onclick = async () => { await syncPending(); await refreshFromCloud(true); };
     applyTheme(getSavedTheme());
+    if (navigator.serviceWorker?.controller) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        const button = document.createElement('button');
+        button.className = 'btn btn-primary';
+        button.textContent = 'Nueva versión · Actualizar';
+        button.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:99999';
+        button.onclick = () => location.reload();
+        document.body.append(button);
+      }, {once:true});
+    }
     registerServiceWorker();
     initAuthEvents();
     initAppEvents();

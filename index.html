@@ -11,11 +11,11 @@
   <meta name="apple-mobile-web-app-title" content="Elian" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-  <link rel="manifest" href="./manifest.json?v=20261228-1" />
+  <link rel="manifest" href="./manifest.json?v=1740b69706fd9cf3" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,800;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261229-2" />
+  <link rel="stylesheet" href="./styles.css?v=1740b69706fd9cf3" />
 </head>
 <body>
   <!-- ====================================================================
@@ -110,7 +110,12 @@
       <!-- ================================================================
            TAB 1: HOY (CENTRO DE CONTROL DIARIO)
            ================================================================ -->
+      <button id="pending-sync" type="button" hidden></button>
       <section id="tab-dashboard" class="tab-panel">
+        <section class="day-summary" aria-label="Resumen de hoy">
+          <div><strong id="day-title">Hoy</strong><small id="day-last"></small></div>
+          <div><span id="day-routine"></span><progress id="day-progress" max="2" value="0" aria-label="Rutinas de hoy"></progress></div>
+        </section>
         <!-- 1. ¿Qué toca ahora? con cuenta regresiva en vivo segundo a segundo -->
         <section id="live-alerts-panel" class="alerts-banner" aria-live="polite">
           <div class="alerts-banner-top">
@@ -383,6 +388,7 @@
               <span>Crecimiento en el tiempo</span>
               <strong id="baby3d-sim-label" class="num">Hoy (edad real)</strong>
             </div>
+            <div id="growth-stages" role="group" aria-label="Vista previa por edad"></div>
             <input id="baby3d-age-slider" type="range" min="0" max="365" value="4" aria-label="Simular crecimiento de Elian por días" />
             <div class="baby3d-sim-ticks num">
               <span>RN</span>
@@ -1161,11 +1167,15 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script defer src="./js/schedule.js?v=20261229-2"></script>
-  <script defer src="./js/storage.js?v=20261229-2"></script>
-  <script defer src="./js/charts.js?v=20261229-2"></script>
-  <script defer src="./js/baby3d.js?v=20261229-2"></script>
-  <script defer src="./js/whitenoise.js?v=20261229-2"></script>
-  <script defer src="./js/app.js?v=20261229-2"></script>
+  <script defer src="./js/schedule.js?v=1740b69706fd9cf3"></script>
+  <script defer src="./js/notifications.js?v=1740b69706fd9cf3"></script>
+  <script defer src="./js/inventory.js?v=1740b69706fd9cf3"></script>
+  <script defer src="./js/outbox.js?v=1740b69706fd9cf3"></script>
+  <script defer src="./js/dashboard.js?v=1740b69706fd9cf3"></script>
+  <script defer src="./js/storage.js?v=1740b69706fd9cf3"></script>
+  <script defer src="./js/charts.js?v=1740b69706fd9cf3"></script>
+  <script defer src="./js/baby3d.js?v=1740b69706fd9cf3"></script>
+  <script defer src="./js/whitenoise.js?v=1740b69706fd9cf3"></script>
+  <script defer src="./js/app.js?v=1740b69706fd9cf3"></script>
 </body>
 </html>

@@ -941,11 +941,18 @@
       rafId: null,
     };
 
-    const animate = () => {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let previousFrame = -Infinity;
+    const animate = (now) => {
       if (!ctx3d || !container.isConnected) return;
+      if (document.hidden || now - previousFrame < (reduceMotion.matches ? 80 : 31) || !container.getClientRects().length) {
+        ctx3d.rafId = requestAnimationFrame(animate);
+        return;
+      }
+      previousFrame = now;
       syncRendererSize();
 
-      const t = clock.getElapsedTime();
+      const t = reduceMotion.matches ? 0 : clock.getElapsedTime();
       const { babyRoot, parts } = ctx3d;
 
       // Inercia suave + balanceo automático sutil

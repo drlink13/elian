@@ -1,0 +1,62 @@
+<!doctype html><meta charset="utf-8"><base href="../"><title>Pruebas ELIAN</title>
+<pre id="report">RUNNING</pre>
+<div hidden id="growth-stages"></div><div hidden id="day-title"></div><div hidden id="day-last"></div><div hidden id="day-routine"></div><progress hidden id="day-progress" max="2"></progress>
+<script src="./js/schedule.js"></script><script src="./js/inventory.js"></script>
+<script src="./js/outbox.js"></script><script src="./js/storage.js"></script>
+<script src="./js/notifications.js"></script>
+<script src="./js/baby3d.js"></script><script src="./js/dashboard.js"></script>
+<script type="module">
+const tick=setInterval(()=>{}, 4); await (async () => {
+  const {inventory, outbox, dashboard, baby3d, storage} = window.CuidadoBebe;
+  const checks = [];
+  function check(ok, label) { if (!ok) throw Error(label); checks.push(label); }
+  const supplies = {formulas:[{active:true,openRemainingGr:50,scoopGrams:10,scoopYieldMl:60}],diapers:[{openCount:1}],wipes:[]};
+  check(inventory.adjust(supplies,'formula',{amountText:'120 ml'}).remainingGr===30,'Consumo');
+  check(inventory.adjust(supplies,'formula',{amountText:'2 medidas',refund:true}).remainingGr===50,'Devolución');
+  check(inventory.adjust(supplies,'formula',{amountText:'600 ml'}).grams===50,'Piso del stock');
+  const stock={formulas:[{id:'a',openRemainingGr:5,active:true},{id:'b',openRemainingGr:90}]};
+  const movement=inventory.adjust(stock,'formula',{amountText:'120 ml'});
+  stock.formulas[0].active=false;
+  stock.formulas[1].active=true;
+  inventory.restore(stock,movement);
+  check(stock.formulas[0].openRemainingGr===5 && stock.formulas[1].openRemainingGr===90,'Restaurar solo lo descontado de la fórmula original');
+  inventory.adjust(supplies,'diaper'); check(!inventory.adjust(supplies,'diaper'),'Pañales sin saldo');
+  dashboard.render([],[],2,()=>{});
+  check(document.querySelector('progress').value===2,'Resumen');
+  [0,29,91,181,271].forEach((day,i)=>{
+    dashboard.showStage(baby3d.getGrowthStage(day).index);
+    check(document.querySelectorAll('[aria-pressed=true]').length===1 && document.querySelectorAll('button')[i].ariaPressed==='true','Etapa '+i);
+  });
+  const owner=crypto.randomUUID(), id=crypto.randomUUID();
+  await outbox.enqueue({type:'sleep'},owner,id);
+  check(!(await outbox.list(owner+'x')).length,'Aislamiento de cuentas');
+  await outbox.flush(owner,async()=>{throw Error('offline')}).catch(()=>{});
+  check((await outbox.list(owner)).length===1,'Reintento persistente');
+  let sends=0;
+  const send=async(e,user,key)=>{ if(user===owner && id===key) sends++; };
+  await Promise.all([outbox.flush(owner,send),outbox.flush(owner,send)]);
+  check(sends===1 && !(await outbox.list(owner)).length,'Envío único');
+  let calls=0;
+  window.supabase={createClient:()=>({
+    from(table){ if(table!=='elian_settings') throw Error('Escritura inesperada'); return this; },
+    select(){return this},eq(){return this},single(){return {data:{supplies}}},
+    rpc(name,args){ calls++; return {error:{code:'P0001',message:'Conflicto'}}; }
+  })};
+  const error=await storage.updateDose('a',{status:'taken',previous:{status:'pending'},formula:{amountText:'60 ml'}}).catch(e=>e);
+  check(calls===1 && error.message==='Conflicto','Sin reintento ante conflicto RPC');
+  let notices=0;
+  const key='test-'+crypto.randomUUID();
+  Object.defineProperty(window,'Notification',{configurable:true,value:{permission:'granted'}});
+  const manager=CuidadoBebe.createNotifications({swRegistration:{
+    showNotification:async()=>{ notices++; },getNotifications:async()=>[]
+  }},{name:'Demo'});
+  await Promise.all([manager.notifyOnce('a','b',key),manager.notifyOnce('a','b',key)]);
+  check(notices===1,'Avisos concurrentes');
+  const item={id:key,diffMin:10,title:'Test',subtitle:'Demo'};
+  await manager.syncPersistentNotifications([item]);
+  await manager.syncPersistentNotifications([item]);
+  await manager.syncPersistentNotifications([{...item,diffMin:0}]);
+  check(notices===3,'Una alerta por etapa');
+  document.querySelector('pre').textContent='PASS '+checks.length+' '+checks.join(', ');
+})().catch(e=>document.querySelector('pre').textContent='FAIL '+e.stack).finally(()=>clearInterval(tick));
+</script>

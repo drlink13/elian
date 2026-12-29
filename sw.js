@@ -2,13 +2,18 @@
 const SUPABASE_URL = 'https://eusrnvgokdhmmuahzcet.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_zYyrows72Inz4KJnURnQyw_kkLVPi0m';
 const SW_AUTH_CACHE = 'elian-sw-auth-v1';
-const APP_SHELL_CACHE = 'elian-app-shell-v20261229-2';
+const APP_SHELL_CACHE = 'elian-app-shell-v1740b69706fd9cf3';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.json',
   './js/schedule.js',
+  './js/notifications.js',
+  './js/inventory.js',
+  './js/dashboard.js',
+  './js/outbox.js',
+  ...['0-newborn','1-infant','2-explorer','3-sitter','4-toddler'].map(stage => './assets/baby3d/stage-' + stage + '.jpg'),
   './js/storage.js',
   './js/charts.js',
   './js/baby3d.js',
@@ -24,7 +29,7 @@ self.addEventListener('install', (event) => {
     caches
       .open(APP_SHELL_CACHE)
       .then((cache) => cache.addAll(APP_SHELL_ASSETS))
-      .catch(() => {})
+
       .then(() => self.skipWaiting())
   );
 });
@@ -137,8 +142,9 @@ self.addEventListener('push', (event) => {
     body: data.body || 'Tienes un aviso pendiente para Elian.',
     icon: './icons/icon-192.png',
     badge: './icons/icon-192.png',
-    tag: data.tag || 'elian-push',
-    renotify: true,
+    tag: data.tag || (data.doseId ? 'elian-dose-' + data.doseId : data.reminderId ? 'elian-reminder-' + data.reminderId : 'elian-push'),
+    renotify: false,
+
     data: {
       url: data.url || './?openAlerts=1',
       actionType: data.actionType || '',
@@ -188,80 +194,8 @@ async function completeAlertInSupabase(data) {
     Authorization: `Bearer ${auth.accessToken}`,
   };
 
-  if (data.actionType === 'take-dose' && data.doseId) {
-    // 1. Verificar estado actual para no descontar fórmula dos veces
-    let prevStatus = '';
-    let schedId = data.scheduleId || '';
-    try {
-      const checkRes = await fetch(
-        `${SUPABASE_URL}/rest/v1/care_doses?id=eq.${encodeURIComponent(data.doseId)}&select=status,schedule_id`,
-        { method: 'GET', headers }
-      );
-      if (checkRes.ok) {
-        const rows = await checkRes.json();
-        prevStatus = rows?.[0]?.status || '';
-        schedId = schedId || rows?.[0]?.schedule_id || '';
-      }
-    } catch {
-      // continuar
-    }
-
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/care_doses?id=eq.${encodeURIComponent(data.doseId)}`, {
-      method: 'PATCH',
-      headers,
-      body: JSON.stringify({
-        status: 'taken',
-        actual_at: new Date().toISOString(),
-        caregiver_name: auth.caregiverName || 'Cuidador',
-      }),
-    });
-    if (!res.ok) return false;
-
-    // 2. Si es fórmula y no estaba marcada como tomada, restar los gramos del scoop activo
-    if (prevStatus !== 'taken' && schedId) {
-      try {
-        const schedRes = await fetch(
-          `${SUPABASE_URL}/rest/v1/care_schedules?id=eq.${encodeURIComponent(schedId)}&select=name,category,dosage`,
-          { method: 'GET', headers }
-        );
-        const schedRows = schedRes.ok ? await schedRes.json() : [];
-        const sched = schedRows?.[0];
-        const isFormula =
-          sched &&
-          (sched.category === 'feeding' ||
-            /f[oó]rmula|similac|leche|nan\b|enfamil|mamadera/i.test(String(sched.name || '')));
-        if (isFormula) {
-          const stRes = await fetch(`${SUPABASE_URL}/rest/v1/elian_settings?id=eq.1&select=supplies`, {
-            method: 'GET',
-            headers,
-          });
-          const stRows = stRes.ok ? await stRes.json() : [];
-          const sup = stRows?.[0]?.supplies;
-          if (sup && Array.isArray(sup.formulas) && sup.formulas.length > 0) {
-            const activeF = sup.formulas.find((f) => f.active) || sup.formulas[0];
-            const scoopGr = Math.max(0.5, Number(activeF.scoopGrams) || 11);
-            const yieldMl = Math.max(10, Number(activeF.scoopYieldMl) || 60);
-            const mlMatch = String(sched.dosage || '').toLowerCase().match(/(\d+(?:[.,]\d+)?)\s*ml/);
-            const ml = mlMatch ? Number(mlMatch[1].replace(',', '.')) : 0;
-            const scoops = ml > 0 ? Math.max(1, Math.ceil(ml / yieldMl)) : 1;
-            const gramsUsed = Math.round(scoops * scoopGr * 10) / 10;
-            activeF.openRemainingGr = Math.max(
-              0,
-              Math.round((Number(activeF.openRemainingGr ?? 0) - gramsUsed) * 10) / 10
-            );
-            await fetch(`${SUPABASE_URL}/rest/v1/elian_settings?id=eq.1`, {
-              method: 'PATCH',
-              headers,
-              body: JSON.stringify({ supplies: sup, updated_at: new Date().toISOString() }),
-            });
-          }
-        }
-      } catch {
-        // no bloquear confirmación de dosis
-      }
-    }
-    return true;
-  }
+  // La ventana usa el mismo control de concurrencia e inventario que el formulario.
+  if (data.actionType === 'take-dose') return false;
 
   if (data.actionType === 'complete-reminder' && data.reminderId) {
     const getRes = await fetch(`${SUPABASE_URL}/rest/v1/elian_settings?id=eq.1&select=fixed_reminders`, {

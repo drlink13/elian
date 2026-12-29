@@ -137,7 +137,7 @@
 
   const SCHED_OFFSET_PRESETS = [1440, 120, 60, 30, 15, 0];
   const DAILY_OFFSET_PRESETS = [120, 60, 30, 15, 0];
-  const SENT_NOTIFS_KEY = 'elian_sent_notifs_v1';
+  const { notifyOnce, deliverDeviceNotification, syncPersistentNotifications } = CB.createNotifications(state, BABY_PROFILE);
 
   const PHOTO_CATEGORY_LABELS = {
     recuerdo: 'Recuerdo',
@@ -242,19 +242,7 @@
     return `Mes ${months}${rem > 1 ? ` · ${rem}d` : ''}`;
   }
 
-  function parseFormulaMl(text, fallback = 45) {
-    const raw = String(text || '').toLowerCase();
-    const ozMatch = raw.match(/(\d+(?:[.,]\d+)?)\s*oz/);
-    if (ozMatch) return Math.max(10, Math.round(Number(ozMatch[1].replace(',', '.')) * 30));
-    const mlMatch = raw.match(/(\d+(?:[.,]\d+)?)\s*ml/);
-    if (mlMatch) return Math.max(5, Math.round(Number(mlMatch[1].replace(',', '.'))));
-    const numMatch = raw.match(/(\d+(?:[.,]\d+)?)/);
-    if (numMatch) {
-      const n = Number(numMatch[1].replace(',', '.'));
-      if (n >= 10 && n <= 400) return Math.round(n);
-    }
-    return fallback;
-  }
+  const { parseFormulaMl, computeScoopsFromAmount, isFormulaSchedule } = CB.inventory;
 
   function formatGrams(val) {
     const n = Math.max(0, Math.round((Number(val) || 0) * 10) / 10);
@@ -278,25 +266,6 @@
     const { formulas } = getSuppliesState();
     if (formulas.length === 0) return null;
     return formulas.find((f) => f.active) || formulas[0];
-  }
-
-  function computeScoopsFromAmount(amountText, formula = null) {
-    const f = formula || getActiveFormula();
-    const yieldMl = Math.max(10, Number(f?.scoopYieldMl) || 60);
-    const raw = String(amountText || '').toLowerCase();
-    // Si escribió explícitamente "1 scoop", "2 scoops", "1.5 medidas", etc.
-    const scoopMatch = raw.match(/(\d+(?:[.,]\d+)?)\s*(?:scoop|scoops|scup|scups|medida|medidas)/);
-    if (scoopMatch) {
-      const s = Number(scoopMatch[1].replace(',', '.'));
-      if (s > 0) return Math.round(s * 10) / 10;
-    }
-    // Si escribió volumen en ml o oz, 1 scoop rinde yieldMl (ej. 60 ml):
-    // cada uso consume al menos 1 scoop entero (45 ml -> 1 scoop que rinde 60 ml; 120 ml -> 2 scoops)
-    const ml = parseFormulaMl(amountText, 0);
-    if (ml > 0) {
-      return Math.max(1, Math.ceil(ml / yieldMl));
-    }
-    return 1;
   }
 
   function formatScoopCount(n) {
@@ -360,60 +329,12 @@
     `;
   }
 
-  function isFormulaSchedule(sched) {
-    if (!sched) return false;
-    if (sched.category === 'feeding') return true;
-    return /f[oó]rmula|similac|leche|nan\b|enfamil|mamadera/i.test(String(sched.name || ''));
-  }
-
   async function consumeSupply(kind, opts = {}) {
-    const sup = JSON.parse(JSON.stringify(getSuppliesState()));
-    let result = null;
-
-    if (kind === 'diaper') {
-      const targetDiaper = sup.diapers.find((d) => Number(d.openCount || 0) > 0);
-      if (targetDiaper) {
-        targetDiaper.openCount = Math.max(0, Number(targetDiaper.openCount || 0) - 1);
-        result = { changed: true, kind: 'diaper' };
-      }
-      const targetWipes = sup.wipes.find((w) => Number(w.openCount || 0) > 0);
-      if (targetWipes) {
-        targetWipes.openCount = Math.max(0, Number(targetWipes.openCount || 0) - 1);
-        result = result || { changed: true, kind: 'wipes' };
-      }
-    } else if (kind === 'formula') {
-      const activeF = sup.formulas.find((f) => f.active) || sup.formulas[0];
-      if (activeF) {
-        const scoopGr = Math.max(0.5, Number(activeF.scoopGrams) || 11);
-        const scoops =
-          opts.scoops != null && Number(opts.scoops) > 0
-            ? Number(opts.scoops)
-            : computeScoopsFromAmount(opts.amountText, activeF);
-        const gramsDelta = Math.round(scoops * scoopGr * 10) / 10;
-        const currentGr = Number(activeF.openRemainingGr ?? 0);
-        const nextGr = opts.refund
-          ? Math.min(Number(activeF.canGrams || 800) * 2, currentGr + gramsDelta)
-          : Math.max(0, currentGr - gramsDelta);
-        activeF.openRemainingGr = Math.round(nextGr * 10) / 10;
-        result = {
-          changed: true,
-          kind: 'formula',
-          brand: activeF.brand,
-          grams: gramsDelta,
-          remainingGr: activeF.openRemainingGr,
-          refunded: Boolean(opts.refund),
-        };
-      }
-    }
-
-    if (!result) return null;
-    state.data.settings.supplies = sup;
     try {
-      await updateSupplies(sup);
+      const result = await CB.storage.adjustSupply(kind, opts);
       return result;
     } catch (err) {
-      console.error('Error actualizando insumos:', err);
-      showToast(`No se pudo descontar del stock: ${err.message || 'error de red'}`);
+      showToast('Registro guardado. Revisa el stock: ' + err.message);
       return null;
     }
   }
@@ -571,13 +492,17 @@
         getDriveStatus().catch(() => state.driveStatus),
       ]);
       // Extender automáticamente indicaciones permanentes si quedan menos de 3 días generados
-      const didExtend = await extendPermanentSchedules(sharedData.schedules).catch(() => false);
+      let extensionFailed = false;
+      const didExtend = await extendPermanentSchedules(sharedData.schedules).catch(() => {
+        extensionFailed = true;
+        return false;
+      });
       state.data = didExtend ? await fetchPartialSharedData(sharedData, ['care_schedules', 'care_doses']) : sharedData;
       state.driveStatus = driveStatus || { configured: false, folderUrl: '' };
       if (state.user.role === 'admin') {
         state.caregivers = caregivers;
       }
-      setSyncStatus('Sincronizado');
+      setSyncStatus(extensionFailed ? 'Revisar programación de dosis' : 'Sincronizado');
       renderAll();
     } catch (err) {
       if (!state.data) {
@@ -598,7 +523,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=20261229-2');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=1740b69706fd9cf3');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -710,111 +635,13 @@
     }
   }
 
-  async function showSwNotification(title, options) {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return false;
-    try {
-      const reg = state.swRegistration || (await navigator.serviceWorker?.ready);
-      if (reg && typeof reg.showNotification === 'function') {
-        try {
-          await reg.showNotification(title, options);
-          return true;
-        } catch {
-          // Algunos navegadores (ej. iOS) rechazan 'actions' o 'requireInteraction'
-          const fallbackOpts = {
-            body: options.body,
-            tag: options.tag,
-            data: options.data,
-          };
-          await reg.showNotification(title, fallbackOpts);
-          return true;
-        }
-      }
-    } catch {
-      // fallback abajo
-    }
-    try {
-      new Notification(title, { body: options.body, tag: options.tag });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  async function deliverDeviceNotification(title, body, tag = 'elian-alert') {
-    return await showSwNotification(title, { body, tag, renotify: true });
-  }
-
-  async function syncPersistentNotifications(alerts) {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    const reg = state.swRegistration || (await navigator.serviceWorker?.ready);
-    if (!reg || typeof reg.getNotifications !== 'function') return;
-
-    const persistAlerts = alerts.filter((a) => a.diffMin <= 15);
-    const activeTags = new Set(persistAlerts.map((a) => `elian_persist_${a.id}`));
-
-    let existing = [];
-    try {
-      existing = await reg.getNotifications();
-    } catch {
-      existing = [];
-    }
-
-    const existingByTag = new Map();
-    for (const n of existing) {
-      if (n.tag && n.tag.startsWith('elian_persist_')) {
-        if (!activeTags.has(n.tag)) {
-          // Ya fue marcada como lista (aquí o por otro cuidador) -> quitar del celular
-          n.close();
-        } else {
-          existingByTag.set(n.tag, n);
-        }
-      }
-    }
-
-    for (const a of persistAlerts) {
-      const tag = `elian_persist_${a.id}`;
-      const isOverdue = a.diffMin <= 0;
-      const stage = isOverdue ? 'overdue' : 'within15';
-      const stageKey = `${a.id}::persist_${stage}`;
-      const isNewStage = !wasNotifSent(stageKey);
-      const alreadyShown = existingByTag.has(tag);
-
-      // Mantener permanente: si no está en pantalla (ej. se borró sin marcar lista) o cambió a atrasada, volver a mostrar
-      if (!alreadyShown || isNewStage) {
-        if (isNewStage) markNotifSent(stageKey);
-        const title = isOverdue
-          ? `ATRASADA — ${BABY_PROFILE.name}`
-          : `Faltan ${Math.max(1, a.diffMin)} min — ${BABY_PROFILE.name}`;
-        await showSwNotification(title, {
-          body: `${a.title}\n${a.subtitle}`,
-          tag,
-          requireInteraction: true,
-          renotify: isNewStage,
-          silent: !isNewStage,
-          data: {
-            alertId: a.id,
-            actionType: a.actionType,
-            scheduleId: a.scheduleId || '',
-            doseId: a.doseId || '',
-            reminderId: a.reminderId || '',
-            reminderDateKey: a.reminderDateKey || '',
-            title: a.title,
-          },
-          actions: [
-            {
-              action: 'mark-done',
-              title: a.actionLabel || 'Marcar como listo',
-            },
-          ],
-        });
-      }
-    }
-  }
-
   async function completeAlertByPayload(payload) {
     if (!payload || !state.data) return;
     if (payload.actionType === 'take-dose' && payload.scheduleId && payload.doseId) {
-      await markDoseStatus(payload.scheduleId, payload.doseId, 'taken');
+      const sched = state.data.schedules.find(s => String(s.id) === String(payload.scheduleId));
+      const dose = sched?.doses.find(d => String(d.id) === String(payload.doseId));
+      if (dose?.status === 'pending') await markDoseStatus(sched.id, dose.id, 'taken');
+      else showToast('Esta dosis ya cambió o no está disponible.');
     } else if (payload.actionType === 'complete-reminder' && payload.reminderId) {
       const rem = (state.data.settings.fixedReminders || []).find((r) => r.id === payload.reminderId);
       if (rem) {
@@ -967,30 +794,6 @@
     });
   }
 
-  function wasNotifSent(key) {
-    try {
-      const map = JSON.parse(localStorage.getItem(SENT_NOTIFS_KEY) || '{}');
-      return Boolean(map[key]);
-    } catch {
-      return false;
-    }
-  }
-
-  function markNotifSent(key) {
-    try {
-      const now = Date.now();
-      const map = JSON.parse(localStorage.getItem(SENT_NOTIFS_KEY) || '{}');
-      // Limpiar registros antiguos (> 48h)
-      for (const k of Object.keys(map)) {
-        if (now - Number(map[k] || 0) > 48 * 3600 * 1000) delete map[k];
-      }
-      map[key] = now;
-      localStorage.setItem(SENT_NOTIFS_KEY, JSON.stringify(map));
-    } catch {
-      // ignorar
-    }
-  }
-
   function renderOffsetChips(containerId, selectedOffsets, basePresets, groupName) {
     const el = $(containerId);
     if (!el) return;
@@ -1052,6 +855,7 @@
       renderAll();
     }
     await refreshFromCloud(false);
+    void syncPending().then(sent => { if (sent) return refreshFromCloud(true); });
     await syncAuthToServiceWorker();
     syncPushSubscriptionStatus();
     checkLegacyMigrationBanner();
@@ -1092,7 +896,7 @@
       window.addEventListener('online', () => {
         if (!state.user) return;
         setSyncStatus('Reconectando...');
-        refreshFromCloud(true);
+        syncPending().then(() => refreshFromCloud(true));
       });
       window.addEventListener('offline', () => {
         if (!state.user) return;
@@ -1121,6 +925,7 @@
   }
 
   async function logout() {
+    $('pending-sync').hidden = true;
     if (state.clockTimer) {
       clearInterval(state.clockTimer);
       state.clockTimer = null;
@@ -1282,6 +1087,7 @@
   // ==========================================================================
   // Alertas en Vivo y Resumen al Iniciar Sesión
   // ==========================================================================
+  let persistentSync;
   function renderLiveAlerts() {
     if (!state.data) return;
     const now = new Date();
@@ -1314,7 +1120,8 @@
 
     if ('Notification' in window && Notification.permission === 'granted') {
       // 1. Notificaciones permanentes para eventos a <= 15 min y atrasados (hasta marcar listo)
-      syncPersistentNotifications(alerts);
+      if (!persistentSync) persistentSync = syncPersistentNotifications(alerts)
+        .catch(console.warn).finally(() => { persistentSync = null; });
 
       // 2. Avisos anticipados previos (> 15 min, ej. 1 día antes, 2 h antes, 1 h antes, 30 min antes)
       for (const a of alerts) {
@@ -1324,15 +1131,8 @@
           const inWindow = a.diffMin <= off && a.diffMin >= off - 6;
           if (!inWindow) continue;
           const notifKey = `${a.id}::off_${off}`;
-          if (!wasNotifSent(notifKey)) {
-            markNotifSent(notifKey);
-            const stageLabel = formatOffsetLabel(off);
-            deliverDeviceNotification(
-              `${BABY_PROFILE.name} — ${stageLabel}`,
-              `${a.title}\n${a.subtitle}`,
-              notifKey
-            );
-          }
+          void notifyOnce(BABY_PROFILE.name + ' — ' + formatOffsetLabel(off), a.title + '\n' + a.subtitle, notifKey);
+
         }
       }
     }
@@ -1558,7 +1358,7 @@
       todayDoses.length === 0
         ? `Rutina ${doneRoutine} / 2`
         : `${pendingToday} pend. · Rutina ${doneRoutine}/2`;
-
+    CB.dashboard.render(todayLogs, todayDoses, doneRoutine, formatTime);
     renderLiveTimers();
     renderLowStockBanner();
     renderWakeWindowCard();
@@ -1933,6 +1733,7 @@
         ? `Simulando: ${formatDaysHuman(displayDays)}`
         : `Hoy: ${formatDaysHuman(realDays)} (edad real)`;
     }
+    CB.dashboard.showStage(stage.index);
     if ($('baby3d-age-slider')) {
       $('baby3d-age-slider').value = String(Math.min(365, Math.max(0, displayDays)));
     }
@@ -4018,6 +3819,16 @@
       const timestamp = combineDateTime(dateStr, timeStr).toISOString();
       const note = $('modal-note') ? $('modal-note').value.trim() : '';
       const mediaItems = (ctx.selectedMediaItems || []).slice();
+      const createEntry = async (entry, owner) => {
+        if (mediaItems.length || !CB.outbox.supports(entry.type)) return insertLog(entry, owner);
+        const id = crypto.randomUUID();
+        if (navigator.onLine) {
+          try { return await insertLog(entry, owner, id); }
+          catch (err) { if (!err.network) throw err; }
+        }
+        await CB.outbox.enqueue(entry, owner, id);
+        throw Object.assign(new Error('Guardado en este dispositivo. Pendiente de sincronizar.'), { queued: true });
+      };
 
       if (ctx.kind === 'media' || ctx.kind === 'photo') {
         if (mediaItems.length === 0) {
@@ -4127,7 +3938,7 @@
             note,
           });
         } else {
-          const created = await insertLog(
+          const created = await createEntry(
             {
               type: 'health',
               temperatureC: tempVal,
@@ -4182,7 +3993,7 @@
             note,
           });
         } else {
-          const created = await insertLog(
+          const created = await createEntry(
             {
               type: 'tummy',
               durationMinutes: mins,
@@ -4272,7 +4083,7 @@
             note,
           });
         } else {
-          const created = await insertLog(
+          const created = await createEntry(
             {
               type: 'sleep',
               timestamp: startObj.toISOString(),
@@ -4314,7 +4125,7 @@
             note,
           });
         } else {
-          const created = await insertLog(
+          const created = await createEntry(
             {
               type: 'gas',
               burp,
@@ -4378,6 +4189,10 @@
       }
     } catch (err) {
       setModalUploadProgress(false);
+      if (err.queued) {
+        closeLogModal();
+        void syncPending(false);
+      }
       showToast(err.message || 'No se pudo guardar');
     } finally {
       submitBtn.disabled = false;
@@ -4933,6 +4748,7 @@
     container.innerHTML = sectionsHtml.join('');
   }
 
+  const savingDoses = new Set();
   async function markDoseStatus(scheduleId, doseId, status, customISO = null) {
     const sched = state.data.schedules.find((s) => s.id === scheduleId);
     if (!sched) return;
@@ -4948,28 +4764,27 @@
 
     const actualISO = status === 'pending' ? null : customISO || new Date().toISOString();
     const caregiver = status === 'pending' ? null : state.user.name;
-
+    if (savingDoses.has(doseId) || (status === prevStatus && !customISO)) return;
+    savingDoses.add(doseId);
     try {
-      await updateDose(doseId, { status, actualISO, caregiver });
-      let stockNote = '';
-      if (status === 'taken' && prevStatus !== 'taken' && formulaMatch) {
-        const res = await consumeSupply('formula', { amountText: schedDosage });
-        if (res?.changed) {
-          stockNote = ` · -${formatGrams(res.grams)} ${res.brand} (quedan ${formatGrams(res.remainingGr)})`;
-        }
-      } else if (prevStatus === 'taken' && status !== 'taken' && formulaMatch) {
-        const res = await consumeSupply('formula', { amountText: schedDosage, refund: true });
-        if (res?.changed) {
-          stockNote = ` · +${formatGrams(res.grams)} devueltos a ${res.brand}`;
-        }
-      }
+      const changeStock = (formulaMatch || dose.inventoryChange) && ((status === 'taken') !== (prevStatus === 'taken'));
+      const res = await updateDose(doseId, {
+        status, actualISO, caregiver, previous: dose,
+        formula: changeStock ? { amountText: schedDosage, refund: prevStatus === 'taken' } : null
+      });
+      const stockNote = res ? ' · ' + (res.refunded ? '+' : '−') + formatGrams(res.grams) + ' ' + res.brand : '';
+
       await refreshFromCloud(true);
       if (status === 'taken') showToast(`${schedName} (#${doseIndex}) marcada como tomada${stockNote}`);
       else if (status === 'missed') showToast(`${schedName} (#${doseIndex}) marcada como no tomada${stockNote}`);
       else showToast(`Dosis #${doseIndex} vuelta a pendiente${stockNote}`);
     } catch (err) {
+      await refreshFromCloud(true);
       showToast(err.message);
+    } finally {
+      savingDoses.delete(doseId);
     }
+
   }
 
   // ==========================================================================
@@ -5524,9 +5339,18 @@
     document.querySelectorAll('[data-control-view]').forEach((btn) => {
       btn.addEventListener('click', () => switchControlView(btn.dataset.controlView));
     });
+    let stageFrame;
+    $('growth-stages').addEventListener('click', e => {
+      const button = e.target.closest('button[data-days]');
+      if (!button) return;
+      $('baby3d-age-slider').value = button.dataset.days;
+      $('baby3d-age-slider').dispatchEvent(new Event('input'));
+    });
     $('baby3d-age-slider')?.addEventListener('input', (e) => {
       state.baby3dSimulatedDays = Number(e.target.value);
-      renderControlElian();
+      cancelAnimationFrame(stageFrame);
+      stageFrame = requestAnimationFrame(renderControlElian);
+
     });
     $('btn-baby3d-reset-age')?.addEventListener('click', () => {
       state.baby3dSimulatedDays = null;
@@ -7018,7 +6842,36 @@
     });
   }
 
+  async function syncPending(send = true) {
+    const owner = state.user?.id;
+    if (!owner) return;
+    const banner = $('pending-sync');
+    let failed = false;
+    try {
+      let sent = false;
+      if (send && navigator.onLine) {
+        await CB.outbox.flush(owner, async (...args) => {
+          if (owner !== state.user?.id) throw new Error('Sesión cambiada');
+          await insertLog(...args);
+          sent = true;
+        }).catch(() => { failed = true; });
+      }
+      const pending = await CB.outbox.list(owner);
+      if (owner !== state.user?.id) return;
+      banner.hidden = !pending.length;
+      banner.textContent = pending.length + ' pendientes en este equipo · ' +
+        (failed ? 'Falló la sincronización. Reintentar' : 'Sincronizar');
+      return sent;
+    } catch {
+      if (owner === state.user?.id) {
+        banner.hidden = false;
+        banner.textContent = 'Almacenamiento local no disponible · Reintentar';
+      }
+    }
+  }
+
   async function bootstrap() {
+    $('pending-sync').onclick = async () => { await syncPending(); await refreshFromCloud(true); };
     applyTheme(getSavedTheme());
     registerServiceWorker();
     initAuthEvents();

@@ -282,6 +282,7 @@
         scheduledISO: d.scheduled_at,
         status: d.status,
         actualISO: d.actual_at || null,
+        inventoryChange: d.inventory_change || null,
         caregiver: d.caregiver_name || null,
       });
     }
@@ -564,6 +565,7 @@
               scheduledISO: d.scheduled_at,
               status: d.status,
               actualISO: d.actual_at || null,
+              inventoryChange: d.inventory_change || null,
               caregiver: d.caregiver_name || null,
             });
           }
@@ -836,7 +838,7 @@
   // ==========================================================================
   // Escrituras Granulares (Seguras para múltiples celulares simultáneos)
   // ==========================================================================
-  async function insertLog(entry, userId) {
+  async function insertLog(entry, userId, requestId = null) {
     const sb = getClient();
     const row = {
       type: entry.type,
@@ -863,9 +865,15 @@
       created_by: userId || null,
     };
 
-    const { data, error } = await sb.from('care_logs').insert(row).select('*').single();
-    if (error) throw new Error(error.message);
+    if (requestId) row.id = requestId;
+    const { data, error, status } = await sb.from('care_logs').insert(row).select('*').single();
+    if (error?.code === '23505' && requestId) {
+      const existing = await sb.from('care_logs').select('*').eq('id', requestId).eq('created_by', userId).maybeSingle();
+      if (existing.data) return mapLogRow(existing.data);
+    }
+    if (error) throw Object.assign(new Error(error.message), { network: status === 0 });
     return mapLogRow(data);
+
   }
 
   async function updateLog(logId, patch) {
@@ -985,7 +993,8 @@
 
       if (newRows.length > 0) {
         const { error } = await sb.from('care_doses').insert(newRows);
-        if (!error) extendedAny = true;
+        if (error && error.code !== '23505') throw new Error(error.message);
+        extendedAny = true;
       }
     }
     return extendedAny;
@@ -1027,17 +1036,45 @@
     return createdSched.id;
   }
 
-  async function updateDose(doseId, { status, actualISO, caregiver }) {
+  async function updateDose(doseId, { status, actualISO, caregiver, previous, formula }) {
     const sb = getClient();
-    const { error } = await sb
-      .from('care_doses')
-      .update({
-        status,
-        actual_at: actualISO || null,
-        caregiver_name: caregiver || null,
-      })
-      .eq('id', doseId);
+    const patch = { status, actual_at: actualISO, caregiver_name: caregiver };
+    const conflict = 'La dosis o el inventario cambiaron. Revisa los datos actualizados.';
+    let snapshot, next, result;
+    if (formula) {
+      const settings = await sb.from('elian_settings').select('supplies,updated_at').eq('id', 1).single();
+      if (settings.error) throw new Error(settings.error.message);
+      snapshot = settings.data;
+      next = structuredClone(snapshot.supplies || {});
+      if (formula.refund && previous.inventoryChange) {
+        result = CB.inventory.restore(next, previous.inventoryChange);
+      } else if (Array.isArray(next.formulas)) {
+        result = CB.inventory.adjust(next, 'formula', formula);
+      }
+    }
+    if (result) {
+      const rpc = await sb.rpc('elian_apply_dose', {
+        p_id: String(doseId), p_before: previous.status, p_time: previous.actualISO || null,
+        p_patch: { ...patch, inventory_change: formula.refund ? null : {
+          formulaId: result.formulaId, brand: result.brand, grams: result.grams
+        } }, p_stock: snapshot.supplies, p_next: next
+      });
+      if (!rpc.error) return result;
+      // Compatibilidad con instalaciones sin la migración. Nunca reintentar un resultado incierto.
+      if (rpc.error.code !== 'PGRST202') throw new Error(rpc.error.message);
+    }
+    let query = sb.from('care_doses').update(patch).eq('id', doseId).eq('status', previous.status);
+    query = previous.actualISO ? query.eq('actual_at', previous.actualISO) : query.is('actual_at', null);
+    const { data, error } = await query.select('id').maybeSingle();
     if (error) throw new Error(error.message);
+    if (!data) throw new Error(conflict);
+    if (result) {
+      let save = sb.from('elian_settings').update({ supplies: next, updated_at: new Date().toISOString() }).eq('id', 1);
+      save = snapshot.updated_at ? save.eq('updated_at', snapshot.updated_at) : save.is('updated_at', null);
+      const saved = await save.select('id').maybeSingle();
+      if (!saved.data || saved.error) throw new Error('Dosis guardada. Revisa el inventario, no se confirmó el ajuste.');
+    }
+    return result;
   }
 
   async function deleteSchedule(scheduleId) {
@@ -1864,7 +1901,26 @@
     localStorage.setItem(LEGACY_MIGRATED_FLAG, 'true');
   }
 
+  async function adjustSupply(kind, options) {
+    const sb = getClient();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { data, error } = await sb.from('elian_settings').select('supplies,updated_at').eq('id', 1).single();
+      if (error) throw new Error(error.message);
+      const supplies = data.supplies || {};
+      for (const key of ['diapers','wipes','formulas']) if (!Array.isArray(supplies[key])) supplies[key] = [];
+      const result = CB.inventory.adjust(supplies, kind, options);
+      if (!result) return null;
+      let query = sb.from('elian_settings').update({ supplies, updated_at: new Date().toISOString() }).eq('id', 1);
+      query = data.updated_at ? query.eq('updated_at', data.updated_at) : query.is('updated_at', null);
+      const saved = await query.select('id').maybeSingle();
+      if (saved.error) throw new Error(saved.error.message);
+      if (saved.data) return result;
+    }
+    throw new Error('Hubo cambios simultáneos en el inventario');
+  }
+
   CB.storage = {
+    adjustSupply,
     BABY_PROFILE,
     ensureDayRoutine,
     getSavedTheme,

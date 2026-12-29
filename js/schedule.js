@@ -143,6 +143,26 @@
   const OVERDUE_WINDOW_MIN = 360; // 6 horas hacia atrás sin importar si cambia el día
   const UPCOMING_WINDOW_MIN = 360; // 6 horas hacia adelante sin importar si pasa la medianoche
 
+  function classifyEventKind({ kind = 'dose', category = '', name = '' } = {}) {
+    const text = String(name || '');
+    if (category === 'feeding' || /f[oó]rmula|similac|leche|nan\b|enfamil|mamadera/i.test(text)) {
+      return { key: 'formula', label: '🍼 Fórmula' };
+    }
+    if (/crema|cremita|pomada|ung[uü]ento|ba[ñn]o|aseo/i.test(text)) {
+      return { key: 'cream', label: '🧴 Crema / Cuidado' };
+    }
+    if (kind === 'reminder') {
+      return { key: 'cream', label: '🌿 Recordatorio diario' };
+    }
+    if (
+      category === 'care' ||
+      /control|pediatra|fonoaudi|registro|vacuna|examen|hora|cesfam|hospital|doctor|m[eé]dic/i.test(text)
+    ) {
+      return { key: 'control', label: '🩺 Control / Cita' };
+    }
+    return { key: 'med', label: '💊 Medicamento' };
+  }
+
   function computeUpcomingAlerts(data, now = new Date()) {
     const nowMs = now.getTime();
     const todayKey = getDateKey(now);
@@ -157,6 +177,7 @@
     for (const sched of data.schedules || []) {
       const schedOffsets = normalizeOffsets(sched.notifyOffsets, [30, 0]);
       const maxOff = schedOffsets[0] || 60;
+      const visual = classifyEventKind({ kind: 'dose', category: sched.category, name: sched.name });
       const pendingDoses = (sched.doses || [])
         .filter((d) => d.status === 'pending')
         .sort((a, b) => new Date(a.scheduledISO).getTime() - new Date(b.scheduledISO).getTime());
@@ -191,6 +212,8 @@
           alerts.push({
             id: `dose_${sched.id}_${dose.id}`,
             kind: 'dose',
+            visualKind: visual.key,
+            visualLabel: visual.label,
             title,
             subtitle: `${isSingle ? 'Evento' : `Dosis #${dose.index}`} · ${formatShortDate(
               dose.scheduledISO
@@ -216,6 +239,7 @@
       const remOffsets = normalizeOffsets(rem.notifyOffsets, [60, 30, 0]);
       const maxOff = remOffsets[0] || 60;
       const lastDone = rem.lastCompletedDate || '';
+      const visual = classifyEventKind({ kind: 'reminder', category: 'care', name: rem.title });
 
       for (const dateKey of candidateDates) {
         if (lastDone && lastDone >= dateKey) continue;
@@ -247,6 +271,8 @@
         alerts.push({
           id: `rem_${rem.id}_${dateKey}`,
           kind: 'reminder',
+          visualKind: visual.key,
+          visualLabel: visual.label,
           title,
           subtitle: `${dayPrefix} ${rem.time} · Avisos: ${formatOffsetsSummary(remOffsets)}`,
           diffMin,
@@ -268,6 +294,8 @@
 
   CB.schedule = {
     OVERDUE_WINDOW_MIN,
+    UPCOMING_WINDOW_MIN,
+    classifyEventKind,
     uid,
     getDateKey,
     toLocalDateTimeInputs,

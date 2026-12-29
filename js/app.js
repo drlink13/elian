@@ -6,6 +6,7 @@
 
   const CB = global.CuidadoBebe;
   const {
+    classifyEventKind,
     uid,
     getDateKey,
     toLocalDateTimeInputs,
@@ -359,39 +360,62 @@
     `;
   }
 
+  function isFormulaSchedule(sched) {
+    if (!sched) return false;
+    if (sched.category === 'feeding') return true;
+    return /f[oó]rmula|similac|leche|nan\b|enfamil|mamadera/i.test(String(sched.name || ''));
+  }
+
   async function consumeSupply(kind, opts = {}) {
     const sup = JSON.parse(JSON.stringify(getSuppliesState()));
-    let changed = false;
+    let result = null;
 
     if (kind === 'diaper') {
       const targetDiaper = sup.diapers.find((d) => Number(d.openCount || 0) > 0);
       if (targetDiaper) {
         targetDiaper.openCount = Math.max(0, Number(targetDiaper.openCount || 0) - 1);
-        changed = true;
+        result = { changed: true, kind: 'diaper' };
       }
       const targetWipes = sup.wipes.find((w) => Number(w.openCount || 0) > 0);
       if (targetWipes) {
         targetWipes.openCount = Math.max(0, Number(targetWipes.openCount || 0) - 1);
-        changed = true;
+        result = result || { changed: true, kind: 'wipes' };
       }
     } else if (kind === 'formula') {
       const activeF = sup.formulas.find((f) => f.active) || sup.formulas[0];
       if (activeF) {
-        const scoopGr = Math.max(0.5, Number(activeF.scoopGrams) || 8.8);
+        const scoopGr = Math.max(0.5, Number(activeF.scoopGrams) || 11);
         const scoops =
           opts.scoops != null && Number(opts.scoops) > 0
             ? Number(opts.scoops)
             : computeScoopsFromAmount(opts.amountText, activeF);
-        const gramsUsed = Math.round(scoops * scoopGr * 10) / 10;
-        const nextGr = Math.max(0, Number(activeF.openRemainingGr ?? 0) - gramsUsed);
+        const gramsDelta = Math.round(scoops * scoopGr * 10) / 10;
+        const currentGr = Number(activeF.openRemainingGr ?? 0);
+        const nextGr = opts.refund
+          ? Math.min(Number(activeF.canGrams || 800) * 2, currentGr + gramsDelta)
+          : Math.max(0, currentGr - gramsDelta);
         activeF.openRemainingGr = Math.round(nextGr * 10) / 10;
-        changed = true;
+        result = {
+          changed: true,
+          kind: 'formula',
+          brand: activeF.brand,
+          grams: gramsDelta,
+          remainingGr: activeF.openRemainingGr,
+          refunded: Boolean(opts.refund),
+        };
       }
     }
 
-    if (!changed) return;
+    if (!result) return null;
     state.data.settings.supplies = sup;
-    await updateSupplies(sup).catch(() => {});
+    try {
+      await updateSupplies(sup);
+      return result;
+    } catch (err) {
+      console.error('Error actualizando insumos:', err);
+      showToast(`No se pudo descontar del stock: ${err.message || 'error de red'}`);
+      return null;
+    }
   }
 
   function getRecommendedWakeWindow(ageDays) {
@@ -574,7 +598,7 @@
   async function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return null;
     try {
-      const reg = await navigator.serviceWorker.register('./sw.js?v=20261228-1');
+      const reg = await navigator.serviceWorker.register('./sw.js?v=20261229-2');
       state.swRegistration = reg;
       return reg;
     } catch {
@@ -1323,11 +1347,22 @@
 
     panelEl?.classList.remove('is-clear');
 
+    const activeF = getActiveFormula();
     listEl.innerHTML = alerts
-      .map(
-        (a) => `
-        <div class="alert-row ${a.severity}">
+      .map((a) => {
+        const evKey = a.visualKind || 'formula';
+        const evLabel = a.visualLabel || 'Aviso';
+        const ctaLabel =
+          evKey === 'formula' && a.actionType === 'take-dose' && activeF
+            ? `Tomada (-${formatGrams(activeF.scoopGrams)})`
+            : a.actionLabel;
+        return `
+        <div class="alert-row ev-${evKey} ${a.severity}">
           <div class="alert-copy">
+            <div class="alert-badges-row">
+              <span class="ev-badge ev-badge-${evKey}">${escapeHtml(evLabel)}</span>
+              ${a.severity === 'urgent' ? '<span class="ev-badge ev-badge-urgent">⚠️ Atrasado</span>' : ''}
+            </div>
             <strong>${escapeHtml(a.title)}</strong>
             <span class="num">${escapeHtml(a.subtitle)}</span>
             <div class="alert-countdown-chip num" data-countdown-target="${a.targetMs}">${formatCountdownMs(
@@ -1342,9 +1377,9 @@
             data-dose-id="${a.doseId || ''}"
             data-reminder-id="${a.reminderId || ''}"
             data-reminder-date="${a.reminderDateKey || ''}"
-          >${escapeHtml(a.actionLabel)}</button>
-        </div>`
-      )
+          >${escapeHtml(ctaLabel)}</button>
+        </div>`;
+      })
       .join('');
   }
 
@@ -1354,15 +1389,26 @@
     const alerts = computeUpcomingAlerts(state.data, now);
     const todayKey = getDateKey(now);
     const routine = ensureDayRoutine(state.data, todayKey);
+    const activeF = getActiveFormula();
 
     $('login-alerts-greeting').textContent = `Hola, ${state.user.name}. Resumen para ${BABY_PROFILE.name} a las ${formatTime(now)}:`;
 
     const itemsHtml = [];
 
     for (const a of alerts) {
+      const evKey = a.visualKind || 'formula';
+      const evLabel = a.visualLabel || 'Aviso';
+      const ctaLabel =
+        evKey === 'formula' && a.actionType === 'take-dose' && activeF
+          ? `Tomada (-${formatGrams(activeF.scoopGrams)})`
+          : a.actionLabel;
       itemsHtml.push(`
-        <div class="login-alert-row ${a.severity}">
+        <div class="login-alert-row ev-${evKey} ${a.severity}">
           <div style="flex:1; min-width:170px;">
+            <div class="alert-badges-row" style="margin-bottom:4px;">
+              <span class="ev-badge ev-badge-${evKey}">${escapeHtml(evLabel)}</span>
+              ${a.severity === 'urgent' ? '<span class="ev-badge ev-badge-urgent">⚠️ Atrasado</span>' : ''}
+            </div>
             <div style="font-weight:800; font-size:0.9rem;">${escapeHtml(a.title)}</div>
             <div class="num" style="font-size:0.78rem; color:var(--text-secondary); margin-top:2px;">${escapeHtml(a.subtitle)}</div>
           </div>
@@ -1375,7 +1421,7 @@
             data-reminder-id="${a.reminderId || ''}"
             data-reminder-date="${a.reminderDateKey || ''}"
             data-from-modal="true"
-          >${escapeHtml(a.actionLabel)}</button>
+          >${escapeHtml(ctaLabel)}</button>
         </div>
       `);
     }
@@ -4542,23 +4588,28 @@
       statusBadge = `<span class="status-tag pending">En ${formatDurationEs(diffMin)}</span>`;
     }
 
-    const f = showSchedName && sched.category === 'feeding' ? getActiveFormula() : null;
+    const visual = classifyEventKind({ kind: 'dose', category: sched.category, name: sched.name });
+    const isFormula = isFormulaSchedule(sched);
+    const f = isFormula ? getActiveFormula() : null;
     const doseScoops = f ? computeScoopsFromAmount(sched.dosage, f) : 0;
-    const doseGr = f ? Math.round(doseScoops * (Number(f.scoopGrams) || 8.8) * 10) / 10 : 0;
-    const formulaDoseLine = f
-      ? `<div class="dose-formula-link" style="margin-top:4px; font-size:0.75rem; color:var(--accent-primary); font-weight:700;">📘 ${escapeHtml(
-          f.brand
-        )} · ${formatScoopCount(doseScoops)} (${formatGrams(doseGr)} → ${Math.round(
-          doseScoops * (Number(f.scoopYieldMl) || 60)
-        )} ml)${
-          f.instructions ? ` — <span style="font-weight:500; color:var(--text-secondary);">${escapeHtml(f.instructions)}</span>` : ''
-        }</div>`
-      : '';
+    const doseGr = f ? Math.round(doseScoops * (Number(f.scoopGrams) || 11) * 10) / 10 : 0;
+    const formulaDoseLine =
+      showSchedName && f
+        ? `<div class="dose-formula-link" style="margin-top:4px; font-size:0.75rem; color:var(--accent); font-weight:700;">📘 ${escapeHtml(
+            f.brand
+          )} · ${formatScoopCount(doseScoops)} (${formatGrams(doseGr)} → ${Math.round(
+            doseScoops * (Number(f.scoopYieldMl) || 60)
+          )} ml)${
+            f.instructions ? ` — <span style="font-weight:500; color:var(--text-secondary);">${escapeHtml(f.instructions)}</span>` : ''
+          }</div>`
+        : '';
+    const takeLabel = isFormula && f ? `Tomada (-${formatGrams(doseGr)})` : 'Tomada';
 
     return `
-      <div class="dose-card ${cardClass}">
+      <div class="dose-card ev-${visual.key} ${cardClass}">
         <div class="dose-top">
           <div>
+            ${showSchedName ? `<span class="ev-badge ev-badge-${visual.key}" style="margin-bottom:4px;">${escapeHtml(visual.label)}</span>` : ''}
             <div class="dose-time num">${formatShortDate(dose.scheduledISO)} · ${formatTime(dose.scheduledISO)}</div>
             <div class="dose-sub">
               ${
@@ -4574,7 +4625,7 @@
         <div class="dose-actions">
           ${
             dose.status !== 'taken'
-              ? `<button type="button" class="btn btn-success btn-xs" data-dose-status="taken" data-sched-id="${sched.id}" data-dose-id="${dose.id}">Tomada</button>
+              ? `<button type="button" class="btn btn-success btn-xs" data-dose-status="taken" data-sched-id="${sched.id}" data-dose-id="${dose.id}">${escapeHtml(takeLabel)}</button>
                  <button type="button" class="btn btn-secondary btn-xs" data-dose-custom-time="true" data-sched-id="${sched.id}" data-dose-id="${dose.id}">Otra hora</button>`
               : ''
           }
@@ -4596,13 +4647,14 @@
   function renderSchedulesList() {
     const container = $('schedules-list');
     const schedules = state.data?.schedules || [];
+    const fixedReminders = state.data?.settings?.fixedReminders || [];
 
-    if (schedules.length === 0) {
+    if (schedules.length === 0 && fixedReminders.length === 0) {
       container.innerHTML = `
         <div class="card">
           <div class="empty-state">
             <strong>Sin indicaciones activas</strong>
-            Agrega pastillas, gotas o tomas programadas en el formulario superior.
+            Agrega fórmula, controles médicos o medicamentos en el botón "+ Nueva indicación".
           </div>
         </div>
       `;
@@ -4610,84 +4662,275 @@
     }
 
     const nowMs = Date.now();
-    const todayKey = getDateKey(new Date());
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
+    const todayKey = getDateKey(new Date(nowMs));
+    const tomorrow = new Date(nowMs + 86400000);
     const tomorrowKey = getDateKey(tomorrow);
+    const overdueLimitMs = 6 * 3600 * 1000;
 
-    container.innerHTML = schedules
-      .map((sched) => {
-        const isPermanent = sched.durationMode === 'permanent';
-        const overdueLimitMs = 6 * 3600 * 1000;
-        const visibleDoses = isPermanent
-          ? sched.doses.filter((d) => {
-              const dk = getDateKey(d.scheduledISO);
-              const sMs = new Date(d.scheduledISO).getTime();
-              const isOverdue6h = d.status === 'pending' && sMs < nowMs && nowMs - sMs <= overdueLimitMs;
-              const isStalePending = d.status === 'pending' && sMs < nowMs && nowMs - sMs > overdueLimitMs;
-              return isOverdue6h || ((dk === todayKey || dk === tomorrowKey) && !isStalePending);
-            })
-          : sched.doses;
+    // Clasificar y agrupar por tipo: Fórmula (Azul), Controles/Citas (Ámbar), Medicamentos (Violeta), Crema/Rutinas (Turquesa)
+    const formulaScheds = [];
+    const controlScheds = [];
+    const medScheds = [];
 
-        const statsDoses = isPermanent
-          ? sched.doses.filter((d) => getDateKey(d.scheduledISO) === todayKey)
-          : sched.doses;
-        const total = statsDoses.length;
-        const taken = statsDoses.filter((d) => d.status === 'taken').length;
-        const missed = statsDoses.filter((d) => d.status === 'missed').length;
-        const pct = total > 0 ? Math.round((taken / total) * 100) : 0;
+    for (const sched of schedules) {
+      const v = classifyEventKind({ kind: 'dose', category: sched.category, name: sched.name });
+      if (v.key === 'formula') formulaScheds.push(sched);
+      else if (v.key === 'control' || (sched.doses.length === 1 && sched.durationMode !== 'permanent')) {
+        controlScheds.push(sched);
+      } else {
+        medScheds.push(sched);
+      }
+    }
 
-        const modeDesc = isPermanent
-          ? `Permanente · Cada ${sched.intervalHours} h`
-          : sched.doses.length === 1
-          ? `Evento único · ${formatShortDate(sched.startISO)} ${formatTime(sched.startISO)}`
-          : `Cada ${sched.intervalHours} h · Inicio ${formatShortDate(sched.startISO)} ${formatTime(
-              sched.startISO
-            )}`;
+    const renderRecurringScheduleCard = (sched, visualKey) => {
+      const isPermanent = sched.durationMode === 'permanent';
+      const visibleDoses = isPermanent
+        ? sched.doses.filter((d) => {
+            const dk = getDateKey(d.scheduledISO);
+            const sMs = new Date(d.scheduledISO).getTime();
+            const isOverdue6h = d.status === 'pending' && sMs < nowMs && nowMs - sMs <= overdueLimitMs;
+            const isStalePending = d.status === 'pending' && sMs < nowMs && nowMs - sMs > overdueLimitMs;
+            return isOverdue6h || ((dk === todayKey || dk === tomorrowKey) && !isStalePending);
+          })
+        : sched.doses;
+
+      const statsDoses = isPermanent
+        ? sched.doses.filter((d) => getDateKey(d.scheduledISO) === todayKey)
+        : sched.doses;
+      const total = statsDoses.length;
+      const taken = statsDoses.filter((d) => d.status === 'taken').length;
+      const missed = statsDoses.filter((d) => d.status === 'missed').length;
+      const pct = total > 0 ? Math.round((taken / total) * 100) : 0;
+
+      const modeDesc = isPermanent
+        ? `Permanente · Cada ${sched.intervalHours} h`
+        : `Cada ${sched.intervalHours} h · Inicio ${formatShortDate(sched.startISO)} ${formatTime(sched.startISO)}`;
+
+      const isFormula = isFormulaSchedule(sched);
+      const activeF = isFormula ? getActiveFormula() : null;
+      const stockMeta = activeF
+        ? ` · Stock abierto: ${formatGrams(activeF.openRemainingGr)} (≈ ${Math.floor(
+            Number(activeF.openRemainingGr || 0) / Math.max(0.5, Number(activeF.scoopGrams) || 11)
+          )} scoops)`
+        : '';
+
+      return `
+        <article class="schedule-card ev-${visualKey}">
+          <div class="schedule-header">
+            <div class="schedule-meta">
+              <h3>${escapeHtml(sched.name)}${sched.dosage ? ` · ${escapeHtml(sched.dosage)}` : ''}</h3>
+              <p class="num">
+                ${modeDesc} · Avisos: ${escapeHtml(formatOffsetsSummary(sched.notifyOffsets))}${escapeHtml(stockMeta)}${
+        sched.notes ? ` · ${escapeHtml(sched.notes)}` : ''
+      }
+              </p>
+            </div>
+            <button type="button" class="btn btn-danger-soft btn-xs" data-delete-schedule="${sched.id}">
+              Eliminar
+            </button>
+          </div>
+
+          <div class="progress-wrap">
+            <div class="progress-info num">
+              <span>${isPermanent ? 'Hoy: ' : ''}${taken} de ${total} tomadas${
+        missed > 0 ? ` (${missed} no tomadas)` : ''
+      }</span>
+              <span>${pct}%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" style="width:${pct}%"></div>
+            </div>
+          </div>
+
+          ${isFormula ? buildFormulaGuideHtml(sched.dosage || '1 scoop', false) : ''}
+
+          <div class="doses-list">
+            ${(visibleDoses.length > 0 ? visibleDoses : sched.doses.slice(0, 8))
+              .map((d) => renderDoseCardHtml(sched, d, nowMs, false))
+              .join('')}
+          </div>
+        </article>
+      `;
+    };
+
+    const sectionsHtml = [];
+
+    // 1. 🔵 Fórmula y Alimentación recurrente (un solo bloque azul)
+    if (formulaScheds.length > 0) {
+      sectionsHtml.push(`
+        <section class="plan-group-section plan-group-formula">
+          <div class="plan-group-header">
+            <span class="ev-badge ev-badge-formula">🍼 Fórmula y Tomas (${formulaScheds.length})</span>
+            <span class="card-meta">Descuenta gramos automáticamente</span>
+          </div>
+          ${formulaScheds.map((s) => renderRecurringScheduleCard(s, 'formula')).join('')}
+        </section>
+      `);
+    }
+
+    // 2. 🟠 Controles y Citas Médicas (TODOS agrupados en 1 sola tarjeta para verlos de un vistazo)
+    if (controlScheds.length > 0) {
+      const flattened = controlScheds
+        .map((sched) => {
+          const dose = (sched.doses || [])[0] || {
+            id: '',
+            index: 1,
+            scheduledISO: sched.startISO,
+            status: 'pending',
+            actualISO: null,
+          };
+          const ms = new Date(dose.scheduledISO).getTime();
+          return { sched, dose, ms };
+        })
+        .sort((a, b) => a.ms - b.ms);
+
+      const upcomingControls = flattened.filter((x) => x.dose.status === 'pending' && x.ms >= nowMs - overdueLimitMs);
+      const pastOrDoneControls = flattened.filter((x) => !(x.dose.status === 'pending' && x.ms >= nowMs - overdueLimitMs));
+
+      const renderControlRow = ({ sched, dose, ms }) => {
+        const diffMin = Math.round((ms - nowMs) / 60000);
+        const dateObj = new Date(ms);
+        const datePretty = dateObj.toLocaleDateString('es-CL', {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+        });
+        let badgeHtml = '';
+        if (dose.status === 'taken') {
+          badgeHtml = `<span class="status-tag done">Listo ✓</span>`;
+        } else if (dose.status === 'missed') {
+          badgeHtml = `<span class="status-tag overdue">No asistió</span>`;
+        } else if (diffMin < 0) {
+          badgeHtml = `<span class="status-tag overdue">Hace ${formatDurationEs(diffMin)}</span>`;
+        } else {
+          badgeHtml = `<span class="ev-badge ev-badge-control num">En ${formatDurationEs(diffMin)}</span>`;
+        }
 
         return `
-          <article class="schedule-card">
-            <div class="schedule-header">
-              <div class="schedule-meta">
-                <h3>${escapeHtml(sched.name)}${sched.dosage ? ` · ${escapeHtml(sched.dosage)}` : ''}</h3>
-                <p class="num">
-                  ${modeDesc} · Avisos: ${escapeHtml(formatOffsetsSummary(sched.notifyOffsets))}${
-          sched.notes ? ` · ${escapeHtml(sched.notes)}` : ''
-        }
-                </p>
-              </div>
-              <button type="button" class="btn btn-danger-soft btn-xs" data-delete-schedule="${sched.id}">
-                Eliminar
-              </button>
+          <div class="control-event-row ${dose.status === 'taken' ? 'is-done' : ''}">
+            <div class="control-date-pill num">
+              <span class="control-date-day">${escapeHtml(datePretty)}</span>
+              <strong>${formatTime(dose.scheduledISO)}</strong>
             </div>
-
-            <div class="progress-wrap">
-              <div class="progress-info num">
-                <span>${isPermanent ? 'Hoy: ' : ''}${taken} de ${total} tomadas${
-          missed > 0 ? ` (${missed} no tomadas)` : ''
-        }</span>
-                <span>${pct}%</span>
+            <div class="control-event-info">
+              <div class="control-event-top">
+                <strong>${escapeHtml(sched.name)}</strong>
+                ${badgeHtml}
               </div>
-              <div class="progress-track">
-                <div class="progress-fill" style="width:${pct}%"></div>
+              ${
+                sched.dosage || sched.notes
+                  ? `<div class="control-event-meta">${escapeHtml(
+                      [sched.dosage, sched.notes].filter(Boolean).join(' · ')
+                    )}</div>`
+                  : ''
+              }
+              <div class="control-event-actions">
+                ${
+                  dose.id && dose.status !== 'taken'
+                    ? `<button type="button" class="btn btn-success btn-xs" data-dose-status="taken" data-sched-id="${sched.id}" data-dose-id="${dose.id}">Marcar listo</button>`
+                    : dose.id
+                    ? `<button type="button" class="btn btn-ghost btn-xs" data-dose-status="pending" data-sched-id="${sched.id}" data-dose-id="${dose.id}">Pendiente</button>`
+                    : ''
+                }
+                <button type="button" class="btn btn-danger-soft btn-xs" data-delete-schedule="${sched.id}">Eliminar</button>
               </div>
             </div>
+          </div>
+        `;
+      };
 
+      sectionsHtml.push(`
+        <section class="plan-group-section plan-group-control">
+          <div class="plan-group-header">
+            <span class="ev-badge ev-badge-control">🩺 Controles y Citas (${controlScheds.length})</span>
+            <span class="card-meta">${upcomingControls.length} próximo(s)</span>
+          </div>
+          <article class="controls-unified-card ev-control">
             ${
-              sched.category === 'feeding'
-                ? buildFormulaGuideHtml(sched.dosage || '1 scoop', false)
+              upcomingControls.length > 0
+                ? `<div class="controls-list">${upcomingControls.map(renderControlRow).join('')}</div>`
+                : `<div style="font-size:0.82rem; color:var(--text-secondary); padding:4px 0 8px;">Sin controles próximos pendientes.</div>`
+            }
+            ${
+              pastOrDoneControls.length > 0
+                ? `<div class="controls-past-divider">Anteriores / Completados (${pastOrDoneControls.length})</div>
+                   <div class="controls-list controls-list-past">${pastOrDoneControls.map(renderControlRow).join('')}</div>`
                 : ''
             }
-
-            <div class="doses-list">
-              ${(visibleDoses.length > 0 ? visibleDoses : sched.doses.slice(0, 8))
-                .map((d) => renderDoseCardHtml(sched, d, nowMs, false))
-                .join('')}
-            </div>
           </article>
-        `;
-      })
-      .join('');
+        </section>
+      `);
+    }
+
+    // 3. 🟣 Medicamentos y Gotas (solo si existen)
+    if (medScheds.length > 0) {
+      sectionsHtml.push(`
+        <section class="plan-group-section plan-group-med">
+          <div class="plan-group-header">
+            <span class="ev-badge ev-badge-med">💊 Medicamentos (${medScheds.length})</span>
+          </div>
+          ${medScheds.map((s) => renderRecurringScheduleCard(s, 'med')).join('')}
+        </section>
+      `);
+    }
+
+    // 4. 🟢 Crema y Recordatorios Diarios agrupados (ej. Cremita en 1 solo bloque con sus 3 horarios)
+    if (fixedReminders.length > 0) {
+      const groupedRem = new Map();
+      for (const r of fixedReminders) {
+        const key = String(r.title || 'Recordatorio').trim().toLowerCase();
+        if (!groupedRem.has(key)) groupedRem.set(key, { title: r.title, items: [] });
+        groupedRem.get(key).items.push(r);
+      }
+
+      const remCardsHtml = Array.from(groupedRem.values())
+        .map((grp) => {
+          const sorted = grp.items.slice().sort((a, b) => a.time.localeCompare(b.time));
+          const v = classifyEventKind({ kind: 'reminder', name: grp.title });
+          const doneCount = sorted.filter((r) => (r.lastCompletedDate || '') >= todayKey).length;
+          return `
+            <div class="rem-group-card ev-${v.key}">
+              <div class="rem-group-top">
+                <div>
+                  <strong>${escapeHtml(grp.title)}</strong>
+                  <span class="card-meta" style="display:block;">${doneCount} de ${sorted.length} hechos hoy</span>
+                </div>
+                <span class="ev-badge ev-badge-${v.key}">${escapeHtml(v.label)}</span>
+              </div>
+              <div class="rem-times-row">
+                ${sorted
+                  .map((r) => {
+                    const isDone = (r.lastCompletedDate || '') >= todayKey;
+                    return `
+                      <button
+                        type="button"
+                        class="rem-time-chip num ${isDone ? 'is-done' : ''}"
+                        data-alert-action="complete-reminder"
+                        data-reminder-id="${r.id}"
+                        data-reminder-date="${todayKey}"
+                        ${isDone ? 'disabled' : ''}
+                        title="${isDone ? 'Completado hoy' : 'Tocar para marcar listo'}"
+                      >${escapeHtml(r.time)} ${isDone ? '✓' : '· Marcar'}</button>`;
+                  })
+                  .join('')}
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      sectionsHtml.push(`
+        <section class="plan-group-section plan-group-cream">
+          <div class="plan-group-header">
+            <span class="ev-badge ev-badge-cream">🧴 Crema y Rutinas Diarias (${fixedReminders.length})</span>
+            <span class="card-meta">Agrupados por nombre</span>
+          </div>
+          ${remCardsHtml}
+        </section>
+      `);
+    }
+
+    container.innerHTML = sectionsHtml.join('');
   }
 
   async function markDoseStatus(scheduleId, doseId, status, customISO = null) {
@@ -4696,18 +4939,34 @@
     const dose = sched.doses.find((d) => d.id === doseId);
     if (!dose) return;
 
+    // Capturar estado previo y tipo ANTES de cualquier await (evita condiciones de carrera con Realtime)
+    const prevStatus = dose.status;
+    const formulaMatch = isFormulaSchedule(sched);
+    const schedName = sched.name;
+    const schedDosage = sched.dosage;
+    const doseIndex = dose.index;
+
     const actualISO = status === 'pending' ? null : customISO || new Date().toISOString();
     const caregiver = status === 'pending' ? null : state.user.name;
 
     try {
       await updateDose(doseId, { status, actualISO, caregiver });
-      if (status === 'taken' && dose.status !== 'taken' && sched.category === 'feeding') {
-        await consumeSupply('formula', { amountText: sched.dosage });
+      let stockNote = '';
+      if (status === 'taken' && prevStatus !== 'taken' && formulaMatch) {
+        const res = await consumeSupply('formula', { amountText: schedDosage });
+        if (res?.changed) {
+          stockNote = ` · -${formatGrams(res.grams)} ${res.brand} (quedan ${formatGrams(res.remainingGr)})`;
+        }
+      } else if (prevStatus === 'taken' && status !== 'taken' && formulaMatch) {
+        const res = await consumeSupply('formula', { amountText: schedDosage, refund: true });
+        if (res?.changed) {
+          stockNote = ` · +${formatGrams(res.grams)} devueltos a ${res.brand}`;
+        }
       }
       await refreshFromCloud(true);
-      if (status === 'taken') showToast(`${sched.name} (#${dose.index}) marcada como tomada`);
-      else if (status === 'missed') showToast(`${sched.name} (#${dose.index}) marcada como no tomada`);
-      else showToast(`Dosis #${dose.index} vuelta a pendiente`);
+      if (status === 'taken') showToast(`${schedName} (#${doseIndex}) marcada como tomada${stockNote}`);
+      else if (status === 'missed') showToast(`${schedName} (#${doseIndex}) marcada como no tomada${stockNote}`);
+      else showToast(`Dosis #${doseIndex} vuelta a pendiente${stockNote}`);
     } catch (err) {
       showToast(err.message);
     }
@@ -5171,22 +5430,43 @@
       return;
     }
     const todayKey = getDateKey(new Date());
-    container.innerHTML = list
-      .slice()
-      .sort((a, b) => a.time.localeCompare(b.time))
-      .map(
-        (r) => `
-        <div class="item-row">
-          <div class="item-row-info">
-            <strong class="num">${escapeHtml(r.time)} · ${escapeHtml(r.title)}</strong>
-            <span>${r.lastCompletedDate === todayKey ? 'Completado hoy' : 'Diario'} · Avisos: ${escapeHtml(
-          formatOffsetsSummary(r.notifyOffsets || [60, 30, 0])
-        )}</span>
+    const grouped = new Map();
+    for (const r of list) {
+      const key = String(r.title || 'Recordatorio').trim().toLowerCase();
+      if (!grouped.has(key)) grouped.set(key, { title: r.title, items: [] });
+      grouped.get(key).items.push(r);
+    }
+
+    container.innerHTML = Array.from(grouped.values())
+      .map((grp) => {
+        const sorted = grp.items.slice().sort((a, b) => a.time.localeCompare(b.time));
+        const v = classifyEventKind({ kind: 'reminder', name: grp.title });
+        return `
+          <div class="rem-group-card ev-${v.key}">
+            <div class="rem-group-top">
+              <strong>${escapeHtml(grp.title)}</strong>
+              <span class="ev-badge ev-badge-${v.key}">${escapeHtml(v.label)}</span>
+            </div>
+            <div class="rem-slots-list">
+              ${sorted
+                .map((r) => {
+                  const isDone = (r.lastCompletedDate || '') >= todayKey;
+                  return `
+                    <div class="rem-slot-row">
+                      <div>
+                        <strong class="num">${escapeHtml(r.time)}</strong>
+                        <span class="card-meta"> · ${isDone ? 'Hecho hoy ✓' : 'Pendiente'} · ${escapeHtml(
+                    formatOffsetsSummary(r.notifyOffsets || [60, 30, 0])
+                  )}</span>
+                      </div>
+                      <button type="button" class="btn btn-danger-soft btn-xs" data-delete-reminder="${r.id}">Eliminar</button>
+                    </div>`;
+                })
+                .join('')}
+            </div>
           </div>
-          <button type="button" class="btn btn-danger-soft btn-xs" data-delete-reminder="${r.id}">Eliminar</button>
-        </div>
-      `
-      )
+        `;
+      })
       .join('');
   }
 

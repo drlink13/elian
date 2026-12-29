@@ -3963,3 +3963,344 @@ button {
     animation: none !important;
   }
 }
+
+/* ==========================================================================
+   Colores Semánticos por Tipo de Alerta / Plan (Fórmula Azul · Controles Ámbar · Crema Turquesa · Med Violeta)
+   ========================================================================== */
+:root {
+  --ev-formula: #3a7ca5;
+  --ev-formula-soft: rgba(58, 124, 165, 0.16);
+  --ev-formula-border: rgba(58, 124, 165, 0.45);
+  --ev-formula-text: #1c5a80;
+
+  --ev-control: #d97706;
+  --ev-control-soft: rgba(217, 119, 6, 0.15);
+  --ev-control-border: rgba(217, 119, 6, 0.46);
+  --ev-control-text: #9a5204;
+
+  --ev-cream: #0d9488;
+  --ev-cream-soft: rgba(13, 148, 136, 0.15);
+  --ev-cream-border: rgba(13, 148, 136, 0.45);
+  --ev-cream-text: #0b6e65;
+
+  --ev-med: #7c3aed;
+  --ev-med-soft: rgba(124, 58, 237, 0.14);
+  --ev-med-border: rgba(124, 58, 237, 0.42);
+  --ev-med-text: #5b21b6;
+}
+
+[data-theme="night"] {
+  --ev-formula: #60b4e8;
+  --ev-formula-soft: rgba(96, 180, 232, 0.18);
+  --ev-formula-border: rgba(96, 180, 232, 0.42);
+  --ev-formula-text: #b7dff2;
+
+  --ev-control: #f5b041;
+  --ev-control-soft: rgba(245, 176, 65, 0.18);
+  --ev-control-border: rgba(245, 176, 65, 0.46);
+  --ev-control-text: #fbd38d;
+
+  --ev-cream: #2dd4bf;
+  --ev-cream-soft: rgba(45, 212, 191, 0.18);
+  --ev-cream-border: rgba(45, 212, 191, 0.42);
+  --ev-cream-text: #99f6e4;
+
+  --ev-med: #a78bfa;
+  --ev-med-soft: rgba(167, 139, 250, 0.18);
+  --ev-med-border: rgba(167, 139, 250, 0.42);
+  --ev-med-text: #ddd6fe;
+}
+
+.alert-badges-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.ev-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.ev-badge-formula {
+  background: var(--ev-formula-soft);
+  color: var(--ev-formula-text);
+  border: 1px solid var(--ev-formula-border);
+}
+
+.ev-badge-control {
+  background: var(--ev-control-soft);
+  color: var(--ev-control-text);
+  border: 1px solid var(--ev-control-border);
+}
+
+.ev-badge-cream {
+  background: var(--ev-cream-soft);
+  color: var(--ev-cream-text);
+  border: 1px solid var(--ev-cream-border);
+}
+
+.ev-badge-med {
+  background: var(--ev-med-soft);
+  color: var(--ev-med-text);
+  border: 1px solid var(--ev-med-border);
+}
+
+.ev-badge-urgent {
+  background: rgba(220, 38, 38, 0.22);
+  color: #fecaca;
+  border: 1px solid rgba(252, 165, 165, 0.55);
+}
+
+/* Dentro del banner oscuro "Qué toca ahora", las insignias brillan con alto contraste */
+.alerts-banner:not(.is-clear) .ev-badge-formula {
+  background: rgba(96, 180, 232, 0.26);
+  color: #e0f4ff;
+  border-color: rgba(183, 223, 242, 0.55);
+}
+.alerts-banner:not(.is-clear) .ev-badge-control {
+  background: rgba(245, 176, 65, 0.28);
+  color: #fef3c7;
+  border-color: rgba(251, 211, 141, 0.6);
+}
+.alerts-banner:not(.is-clear) .ev-badge-cream {
+  background: rgba(45, 212, 191, 0.26);
+  color: #ccfbf1;
+  border-color: rgba(153, 246, 228, 0.55);
+}
+.alerts-banner:not(.is-clear) .ev-badge-med {
+  background: rgba(167, 139, 250, 0.28);
+  color: #ede9fe;
+  border-color: rgba(221, 214, 254, 0.55);
+}
+
+/* Filas de alerta con color por categoría */
+.alert-row.ev-formula {
+  border-left-color: #60b4e8;
+  background: rgba(58, 124, 165, 0.28);
+}
+.alert-row.ev-control {
+  border-left-color: #f5b041;
+  background: rgba(217, 119, 6, 0.28);
+}
+.alert-row.ev-cream {
+  border-left-color: #2dd4bf;
+  background: rgba(13, 148, 136, 0.28);
+}
+.alert-row.ev-med {
+  border-left-color: #a78bfa;
+  background: rgba(124, 58, 237, 0.28);
+}
+.alert-row.urgent {
+  box-shadow: inset 0 0 0 1px rgba(252, 165, 165, 0.45);
+}
+
+.login-alert-row.ev-formula { border-left-color: var(--ev-formula); background: var(--ev-formula-soft); }
+.login-alert-row.ev-control { border-left-color: var(--ev-control); background: var(--ev-control-soft); }
+.login-alert-row.ev-cream { border-left-color: var(--ev-cream); background: var(--ev-cream-soft); }
+.login-alert-row.ev-med { border-left-color: var(--ev-med); background: var(--ev-med-soft); }
+
+.dose-card.ev-formula { border-left: 4px solid var(--ev-formula); }
+.dose-card.ev-control { border-left: 4px solid var(--ev-control); }
+.dose-card.ev-cream { border-left: 4px solid var(--ev-cream); }
+.dose-card.ev-med { border-left: 4px solid var(--ev-med); }
+
+.schedule-card.ev-formula { border-left: 5px solid var(--ev-formula); }
+.schedule-card.ev-control { border-left: 5px solid var(--ev-control); }
+.schedule-card.ev-cream { border-left: 5px solid var(--ev-cream); }
+.schedule-card.ev-med { border-left: 5px solid var(--ev-med); }
+
+/* Bloques agrupados en Plan */
+.plan-group-section {
+  margin-bottom: 18px;
+}
+
+.plan-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 0 2px;
+}
+
+/* Tarjeta unificada de Controles y Citas (todos en 1 lugar) */
+.controls-unified-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--ev-control-border);
+  border-left: 5px solid var(--ev-control);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  box-shadow: var(--shadow-xs);
+}
+
+.controls-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.controls-list-past {
+  opacity: 0.78;
+}
+
+.controls-past-divider {
+  margin: 12px 0 8px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-strong);
+  font-size: 0.73rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.control-event-row {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 11px;
+  align-items: start;
+  padding: 11px;
+  border-radius: 15px;
+  background: var(--ev-control-soft);
+  border: 1px solid var(--ev-control-border);
+}
+
+.control-event-row.is-done {
+  background: var(--bg-subtle);
+  border-color: var(--border-hairline);
+}
+
+.control-date-pill {
+  background: var(--bg-surface);
+  border: 1px solid var(--ev-control-border);
+  border-radius: 12px;
+  padding: 7px 6px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.control-date-day {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: capitalize;
+  color: var(--ev-control-text);
+  line-height: 1.15;
+}
+
+.control-date-pill strong {
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.control-event-info {
+  min-width: 0;
+}
+
+.control-event-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.control-event-top strong {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.control-event-meta {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-top: 3px;
+}
+
+.control-event-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* Tarjeta agrupada de Crema / Recordatorios Diarios (1 sola tarjeta con chips de horarios) */
+.rem-group-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--ev-cream-border);
+  border-left: 5px solid var(--ev-cream);
+  border-radius: 20px;
+  padding: 13px 14px;
+  margin-bottom: 10px;
+  box-shadow: var(--shadow-xs);
+}
+
+.rem-group-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.rem-group-top strong {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.rem-times-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.rem-time-chip {
+  min-height: 36px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--ev-cream-border);
+  background: var(--ev-cream-soft);
+  color: var(--ev-cream-text);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.rem-time-chip.is-done {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success);
+  opacity: 0.85;
+  cursor: default;
+}
+
+.rem-slots-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.rem-slot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+}

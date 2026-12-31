@@ -494,6 +494,7 @@
         feedNotifyOffsets: Array.isArray(st.feed_notify_offsets) ? st.feed_notify_offsets.map(Number) : [60, 30, 0],
         fixedReminders: Array.isArray(st.fixed_reminders) ? st.fixed_reminders : [],
         babyBirthDate: st.baby_birth_date || null,
+        babyCard: st.baby_card && typeof st.baby_card === 'object' ? st.baby_card : {},
         activeTimers: st.active_timers && typeof st.active_timers === 'object' ? st.active_timers : {},
         lastBreastSide: st.last_breast_side || null,
         supplies,
@@ -870,6 +871,7 @@
               feedNotifyOffsets: Array.isArray(st.feed_notify_offsets) ? st.feed_notify_offsets.map(Number) : [60, 30, 0],
               fixedReminders: Array.isArray(st.fixed_reminders) ? st.fixed_reminders : [],
               babyBirthDate: st.baby_birth_date || null,
+        babyCard: st.baby_card && typeof st.baby_card === 'object' ? st.baby_card : {},
               activeTimers: st.active_timers && typeof st.active_timers === 'object' ? st.active_timers : {},
               lastBreastSide: st.last_breast_side || null,
               supplies,
@@ -1243,6 +1245,15 @@
     const { error } = await sb
       .from('elian_settings')
       .update({ supplies, updated_at: new Date().toISOString() })
+      .eq('id', 1);
+    if (error) throw new Error(error.message);
+  }
+
+  async function updateBabyCard(babyCard) {
+    const sb = getClient();
+    const { error } = await sb
+      .from('elian_settings')
+      .update({ baby_card: babyCard, updated_at: new Date().toISOString() })
       .eq('id', 1);
     if (error) throw new Error(error.message);
   }
@@ -2039,6 +2050,7 @@
     deleteSharedNote,
     updateSettings,
     updateBabyProfileAndTimers,
+    updateBabyCard,
     insertGrowthRecord,
     deleteGrowthRecord,
     updateMilestone,

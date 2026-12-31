@@ -48,6 +48,7 @@
     deleteSharedNote,
     updateSettings,
     updateBabyProfileAndTimers,
+    updateBabyCard,
     insertGrowthRecord,
     deleteGrowthRecord,
     updateMilestone,
@@ -1727,10 +1728,153 @@
     return `${m} ${m === 1 ? 'mes' : 'meses'}${r > 2 ? ` ${r}d` : ''}`;
   }
 
+  function formatBabyCardPlainText(c) {
+    if (!c) return '';
+    return [
+      `👶 Ficha Básica — ${c.fullName || 'Elian'}`,
+      c.rut ? `RUT: ${c.rut}` : null,
+      c.bloodType ? `Grupo Sanguíneo: ${c.bloodType}` : null,
+      c.birthDate ? `Nacimiento: ${c.birthDate}${c.birthTime ? ` · ${c.birthTime}` : ''}` : null,
+      c.birthWeightKg || c.birthHeightCm
+        ? `Al nacer: Peso ${c.birthWeightKg || '—'} kg · Talla ${c.birthHeightCm || '—'} cm`
+        : null,
+      c.hospital ? `Hospital: ${c.hospital}` : null,
+      c.healthCenter ? `Centro de Salud: ${c.healthCenter}` : null,
+      c.sector || c.folderNumber
+        ? `Sector: ${c.sector || '—'} · Carpeta: ${c.folderNumber || '—'}`
+        : null,
+      c.fatherName ? `Papá: ${c.fatherName}${c.fatherRut ? ` (RUT ${c.fatherRut})` : ''}` : null,
+      c.motherName ? `Mamá: ${c.motherName}${c.motherRut ? ` (RUT ${c.motherRut})` : ''}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  function renderBabyBasicCard() {
+    const el = $('baby-basic-card');
+    if (!el || !state.data) return;
+    const c = state.data.settings?.babyCard || {};
+    const hasData = Boolean(c.fullName || c.rut || c.healthCenter);
+    if (!hasData) {
+      el.innerHTML = `
+        <div class="basic-card-head" style="margin-bottom:0;">
+          <div>
+            <span class="basic-kicker">Datos básicos</span>
+            <h2 class="basic-name">Ficha clínica de Elian</h2>
+          </div>
+          <button type="button" class="btn btn-primary btn-xs" id="btn-edit-baby-card">Completar</button>
+        </div>
+      `;
+      return;
+    }
+
+    el.innerHTML = `
+      <div class="basic-card-head">
+        <div>
+          <span class="basic-kicker">Datos básicos · Ficha clínica</span>
+          <h2 class="basic-name">${escapeHtml(c.fullName || 'Elian')}</h2>
+        </div>
+        <div class="basic-head-actions">
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-copy-baby-card">Copiar</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btn-edit-baby-card">Editar</button>
+        </div>
+      </div>
+
+      <div class="basic-highlight-pills">
+        ${
+          c.rut
+            ? `<button type="button" class="basic-copy-pill num" data-copy-text="${escapeHtml(c.rut)}" title="Toca para copiar RUT">RUT ${escapeHtml(c.rut)} 📋</button>`
+            : ''
+        }
+        ${c.bloodType ? `<span class="basic-blood-pill">🩸 ${escapeHtml(c.bloodType)}</span>` : ''}
+      </div>
+
+      <div class="basic-sections-stack">
+        ${
+          c.healthCenter || c.sector || c.folderNumber
+            ? `<div class="basic-subblock">
+                <div class="basic-subblock-title">Centro de Salud</div>
+                <div class="basic-cesfam-row">
+                  <span class="basic-cesfam-name">🏥 ${escapeHtml(c.healthCenter || 'CESFAM')}</span>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    ${c.sector ? `<span class="sector-pill-yellow">Sector ${escapeHtml(c.sector)}</span>` : ''}
+                    ${
+                      c.folderNumber
+                        ? `<button type="button" class="basic-copy-pill num" data-copy-text="${escapeHtml(c.folderNumber)}" title="Toca para copiar Carpeta">Carpeta ${escapeHtml(c.folderNumber)} 📋</button>`
+                        : ''
+                    }
+                  </div>
+                </div>
+              </div>`
+            : ''
+        }
+
+        <div class="basic-subblock">
+          <div class="basic-subblock-title">Datos de Nacimiento</div>
+          <div class="basic-birth-grid">
+            <div class="basic-kv">
+              <span>Fecha y hora</span>
+              <strong class="num">${escapeHtml(c.birthDate || '—')}${c.birthTime ? ` · ${escapeHtml(c.birthTime)}` : ''}</strong>
+            </div>
+            <div class="basic-kv">
+              <span>Peso y talla al nacer</span>
+              <strong class="num">${c.birthWeightKg ? `${escapeHtml(c.birthWeightKg)} kg` : '—'} · ${c.birthHeightCm ? `${escapeHtml(c.birthHeightCm)} cm` : '—'}</strong>
+            </div>
+            <div class="basic-kv" style="grid-column: 1 / -1;">
+              <span>Hospital de nacimiento</span>
+              <strong>${escapeHtml(c.hospital || '—')}</strong>
+            </div>
+          </div>
+        </div>
+
+        ${
+          c.fatherName || c.motherName
+            ? `<div class="basic-subblock">
+                <div class="basic-subblock-title">Padres</div>
+                <div class="basic-parents-list">
+                  ${
+                    c.fatherName
+                      ? `<div class="basic-parent-row">
+                          <div class="basic-parent-info">
+                            <span>Papá</span>
+                            <strong>${escapeHtml(c.fatherName)}</strong>
+                          </div>
+                          ${
+                            c.fatherRut
+                              ? `<button type="button" class="basic-copy-pill num" data-copy-text="${escapeHtml(c.fatherRut)}" title="Copiar RUT Papá">${escapeHtml(c.fatherRut)} 📋</button>`
+                              : ''
+                          }
+                        </div>`
+                      : ''
+                  }
+                  ${
+                    c.motherName
+                      ? `<div class="basic-parent-row">
+                          <div class="basic-parent-info">
+                            <span>Mamá</span>
+                            <strong>${escapeHtml(c.motherName)}</strong>
+                          </div>
+                          ${
+                            c.motherRut
+                              ? `<button type="button" class="basic-copy-pill num" data-copy-text="${escapeHtml(c.motherRut)}" title="Copiar RUT Mamá">${escapeHtml(c.motherRut)} 📋</button>`
+                              : ''
+                          }
+                        </div>`
+                      : ''
+                  }
+                </div>
+              </div>`
+            : ''
+        }
+      </div>
+    `;
+  }
+
   let refreshStudio;
   function renderControlElian() {
     refreshStudio?.();
     if (!state.data) return;
+    renderBabyBasicCard();
     const realAge = computeBabyAge(state.data.settings.babyBirthDate);
     const realDays = realAge ? realAge.days : 4;
     const displayDays = state.baby3dSimulatedDays != null ? state.baby3dSimulatedDays : realDays;
@@ -3890,6 +4034,82 @@
           )}</textarea>
         </div>
       `;
+    } else if (kind === 'edit-baby-card') {
+      const c = state.data?.settings?.babyCard || {};
+      titleEl.textContent = '🪪 Editar datos básicos';
+      bodyEl.innerHTML = `
+        <div class="field">
+          <label for="bc-full-name">Nombre completo del bebé</label>
+          <input id="bc-full-name" class="input" type="text" value="${escapeHtml(c.fullName || '')}" required />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="bc-rut">RUT bebé</label>
+            <input id="bc-rut" class="input num" type="text" value="${escapeHtml(c.rut || '')}" />
+          </div>
+          <div class="field">
+            <label for="bc-blood">Grupo sanguíneo</label>
+            <input id="bc-blood" class="input" type="text" value="${escapeHtml(c.bloodType || '')}" />
+          </div>
+        </div>
+        <hr style="border:none; border-top:1px solid var(--border-hairline); margin:10px 0;" />
+        <div class="field">
+          <label for="bc-health-center">Centro de Salud (CESFAM)</label>
+          <input id="bc-health-center" class="input" type="text" value="${escapeHtml(c.healthCenter || '')}" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="bc-sector">Sector</label>
+            <input id="bc-sector" class="input" type="text" value="${escapeHtml(c.sector || '')}" />
+          </div>
+          <div class="field">
+            <label for="bc-folder">Carpeta</label>
+            <input id="bc-folder" class="input num" type="text" value="${escapeHtml(c.folderNumber || '')}" />
+          </div>
+        </div>
+        <hr style="border:none; border-top:1px solid var(--border-hairline); margin:10px 0;" />
+        <div class="field-row">
+          <div class="field">
+            <label for="bc-birth-date">Fecha nacimiento</label>
+            <input id="bc-birth-date" class="input num" type="text" value="${escapeHtml(c.birthDate || '')}" placeholder="22-12-2026" />
+          </div>
+          <div class="field">
+            <label for="bc-birth-time">Hora nacimiento</label>
+            <input id="bc-birth-time" class="input num" type="text" value="${escapeHtml(c.birthTime || '')}" placeholder="13:49" />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="bc-birth-weight">Peso al nacer (kg)</label>
+            <input id="bc-birth-weight" class="input num" type="text" value="${escapeHtml(c.birthWeightKg || '')}" placeholder="3.775" />
+          </div>
+          <div class="field">
+            <label for="bc-birth-height">Talla al nacer (cm)</label>
+            <input id="bc-birth-height" class="input num" type="text" value="${escapeHtml(c.birthHeightCm || '')}" placeholder="52" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="bc-hospital">Hospital de nacimiento</label>
+          <input id="bc-hospital" class="input" type="text" value="${escapeHtml(c.hospital || '')}" />
+        </div>
+        <hr style="border:none; border-top:1px solid var(--border-hairline); margin:10px 0;" />
+        <div class="field">
+          <label for="bc-father-name">Nombre Papá</label>
+          <input id="bc-father-name" class="input" type="text" value="${escapeHtml(c.fatherName || '')}" />
+        </div>
+        <div class="field">
+          <label for="bc-father-rut">RUT Papá</label>
+          <input id="bc-father-rut" class="input num" type="text" value="${escapeHtml(c.fatherRut || '')}" />
+        </div>
+        <div class="field">
+          <label for="bc-mother-name">Nombre Mamá</label>
+          <input id="bc-mother-name" class="input" type="text" value="${escapeHtml(c.motherName || '')}" />
+        </div>
+        <div class="field">
+          <label for="bc-mother-rut">RUT Mamá</label>
+          <input id="bc-mother-rut" class="input num" type="text" value="${escapeHtml(c.motherRut || '')}" />
+        </div>
+      `;
     } else if (kind === 'vaccine-edit') {
       const vac = (state.data?.vaccines || []).find((v) => v.id === options.vaccineId);
       if (!vac) return;
@@ -4142,6 +4362,31 @@
         closeLogModal();
         await refreshFromCloud(true);
         showToast(ctx.supplyId ? 'Insumo actualizado' : 'Insumo agregado');
+        return;
+      }
+
+      if (ctx.kind === 'edit-baby-card') {
+        const nextCard = {
+          fullName: ($('bc-full-name')?.value || '').trim(),
+          rut: ($('bc-rut')?.value || '').trim(),
+          bloodType: ($('bc-blood')?.value || '').trim(),
+          healthCenter: ($('bc-health-center')?.value || '').trim(),
+          sector: ($('bc-sector')?.value || '').trim(),
+          folderNumber: ($('bc-folder')?.value || '').trim(),
+          birthDate: ($('bc-birth-date')?.value || '').trim(),
+          birthTime: ($('bc-birth-time')?.value || '').trim(),
+          birthWeightKg: ($('bc-birth-weight')?.value || '').trim(),
+          birthHeightCm: ($('bc-birth-height')?.value || '').trim(),
+          hospital: ($('bc-hospital')?.value || '').trim(),
+          fatherName: ($('bc-father-name')?.value || '').trim(),
+          fatherRut: ($('bc-father-rut')?.value || '').trim(),
+          motherName: ($('bc-mother-name')?.value || '').trim(),
+          motherRut: ($('bc-mother-rut')?.value || '').trim(),
+        };
+        await updateBabyCard(nextCard);
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast('Datos básicos actualizados');
         return;
       }
 
@@ -6378,6 +6623,54 @@
             if (state.viewerPhotoId) renderPhotoViewerSocial(state.viewerPhotoId);
           } catch (err) {
             showToast(err.message);
+          }
+        }
+        return;
+      }
+
+      if (e.target.closest('#btn-edit-baby-card')) {
+        openLogModal('edit-baby-card');
+        return;
+      }
+
+      if (e.target.closest('#btn-copy-baby-card')) {
+        const txt = formatBabyCardPlainText(state.data?.settings?.babyCard);
+        if (txt) {
+          try {
+            if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(txt);
+            else {
+              const ta = document.createElement('textarea');
+              ta.value = txt;
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand('copy');
+              ta.remove();
+            }
+            showToast('Ficha básica copiada');
+          } catch {
+            showToast('No se pudo copiar');
+          }
+        }
+        return;
+      }
+
+      const copyPill = e.target.closest('[data-copy-text]');
+      if (copyPill) {
+        const txt = copyPill.dataset.copyText || '';
+        if (txt) {
+          try {
+            if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(txt);
+            else {
+              const ta = document.createElement('textarea');
+              ta.value = txt;
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand('copy');
+              ta.remove();
+            }
+            showToast(`Copiado: ${txt}`);
+          } catch {
+            showToast('No se pudo copiar');
           }
         }
         return;

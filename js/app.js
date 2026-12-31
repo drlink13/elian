@@ -57,6 +57,9 @@
     insertPhotoComment,
     deletePhotoComment,
     updateTooth,
+    updateVaccine,
+    insertVaccine,
+    deleteVaccine,
     getPushStatus,
     subscribeDevicePush,
     unsubscribeDevicePush,
@@ -83,6 +86,8 @@
     buildAnalytics,
     drawSingleBarChart,
     drawGroupedBarChart,
+    drawWhoGrowthChart,
+    classifyWhoValue,
     formatSleepRange,
   } = CB.charts;
 
@@ -94,6 +99,9 @@
     pushStatus: { publicKey: '', subscribed: false, deviceCount: 0, endpoint: '' },
     activeTab: 'dashboard',
     controlView: 'metrics',
+    whoZoomMonths: 6,
+    whoSex: 'boy',
+    vaccineFilter: 'all',
     baby3dSimulatedDays: null,
     planView: 'schedules',
     dashPeriod: 'daily',
@@ -973,13 +981,20 @@
   }
 
   function switchControlView(view) {
-    state.controlView = ['metrics', 'checkups', 'dev'].includes(view) ? view : 'metrics';
+    state.controlView = ['metrics', 'vaccines', 'checkups', 'dev'].includes(view) ? view : 'metrics';
     $('seg-ctrl-metrics')?.classList.toggle('active', state.controlView === 'metrics');
+    $('seg-ctrl-vaccines')?.classList.toggle('active', state.controlView === 'vaccines');
     $('seg-ctrl-checkups')?.classList.toggle('active', state.controlView === 'checkups');
     $('seg-ctrl-dev')?.classList.toggle('active', state.controlView === 'dev');
     $('control-metrics-view')?.classList.toggle('hidden', state.controlView !== 'metrics');
+    $('control-vaccines-view')?.classList.toggle('hidden', state.controlView !== 'vaccines');
     $('control-checkups-view')?.classList.toggle('hidden', state.controlView !== 'checkups');
     $('control-dev-view')?.classList.toggle('hidden', state.controlView !== 'dev');
+    if (state.controlView === 'metrics') {
+      requestAnimationFrame(() => renderGrowthWhoCharts());
+    } else if (state.controlView === 'vaccines') {
+      renderVaccinesBoard();
+    }
   }
 
   function setScheduleFormOpen(open) {
@@ -1045,6 +1060,7 @@
       renderControlElian();
     } else {
       renderPlanHealthView();
+      renderVaccinesBoard();
     }
     if (state.activeTab === 'history' && state.historyView === 'analytics') {
       requestAnimationFrame(() => renderAnalyticsDashboard());
@@ -1762,6 +1778,7 @@
     }
 
     renderPlanHealthView();
+    renderVaccinesBoard();
     renderCheckupsList(realDays);
     renderWonderWeeks(realDays);
     renderTeethChart();
@@ -2239,11 +2256,267 @@
     return { cls: 'normal', label: 'Normal' };
   }
 
+  function computeAgeMonthsAtDate(birthDateStr, isoOrDate) {
+    if (!birthDateStr || !isoOrDate) return 0;
+    const [y, m, d] = String(birthDateStr).split('-').map(Number);
+    if (!y || !m || !d) return 0;
+    const birthMs = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+    const targetMs = new Date(isoOrDate).getTime();
+    if (Number.isNaN(targetMs)) return 0;
+    return Math.max(0, (targetMs - birthMs) / (86400000 * 30.4375));
+  }
+
+  function renderGrowthWhoCharts() {
+    if (!state.data) return;
+    const birthDate = state.data.settings?.babyBirthDate || '2026-12-22';
+    const growth = (state.data.growth || []).slice().sort((a, b) => new Date(a.measuredAt) - new Date(b.measuredAt));
+    const sex = state.whoSex === 'girl' ? 'girl' : 'boy';
+    const maxMonths = state.whoZoomMonths === 24 ? 24 : 6;
+
+    $('who-zoom-chips')
+      ?.querySelectorAll('[data-who-zoom]')
+      .forEach((b) => b.classList.toggle('selected', Number(b.dataset.whoZoom) === maxMonths));
+    $('who-sex-chips')
+      ?.querySelectorAll('[data-who-sex]')
+      .forEach((b) => b.classList.toggle('selected', b.dataset.whoSex === sex));
+
+    const weightPts = [];
+    const lengthPts = [];
+    for (const g of growth) {
+      const ageM = computeAgeMonthsAtDate(birthDate, g.measuredAt);
+      if (g.weightKg != null) weightPts.push({ ageMonths: ageM, value: Number(g.weightKg), date: g.measuredAt });
+      if (g.heightCm != null) lengthPts.push({ ageMonths: ageM, value: Number(g.heightCm), date: g.measuredAt });
+    }
+
+    drawWhoGrowthChart($('chart-who-weight'), { metric: 'weight', sex, maxMonths, points: weightPts });
+    drawWhoGrowthChart($('chart-who-length'), { metric: 'length', sex, maxMonths, points: lengthPts });
+
+    const lastW = weightPts[weightPts.length - 1];
+    const lastL = lengthPts[lengthPts.length - 1];
+    if ($('who-weight-status')) {
+      if (lastW) {
+        const cls = classifyWhoValue('weight', sex, lastW.ageMonths, lastW.value);
+        $('who-weight-status').textContent = `Último: ${lastW.value.toFixed(2)} kg · ${cls.label}`;
+      } else {
+        $('who-weight-status').textContent = 'Sin registros de peso todavía';
+      }
+    }
+    if ($('who-length-status')) {
+      if (lastL) {
+        const cls = classifyWhoValue('length', sex, lastL.ageMonths, lastL.value);
+        $('who-length-status').textContent = `Último: ${lastL.value.toFixed(1)} cm · ${cls.label}`;
+      } else {
+        $('who-length-status').textContent = 'Sin registros de longitud todavía';
+      }
+    }
+
+    const tableWrap = $('growth-records-table-wrap');
+    if (tableWrap) {
+      if (growth.length === 0) {
+        tableWrap.innerHTML = '';
+      } else {
+        const rowsHtml = growth
+          .slice()
+          .reverse()
+          .map((g) => {
+            const ageM = computeAgeMonthsAtDate(birthDate, g.measuredAt);
+            const ageTxt = formatBabyAgeAtDate(birthDate, g.measuredAt) || 'RN';
+            const wCls = g.weightKg != null ? classifyWhoValue('weight', sex, ageM, g.weightKg) : null;
+            const lCls = g.heightCm != null ? classifyWhoValue('length', sex, ageM, g.heightCm) : null;
+            const dateLbl = new Date(g.measuredAt).toLocaleDateString('es-CL', {
+              day: '2-digit',
+              month: 'short',
+              year: '2-digit',
+            });
+            return `
+              <tr>
+                <td class="num"><strong>${escapeHtml(dateLbl)}</strong><div style="font-size:0.69rem; color:var(--text-muted);">${escapeHtml(ageTxt)}</div></td>
+                <td class="num">${
+                  g.weightKg != null
+                    ? `<strong>${g.weightKg.toFixed(2)} kg</strong><div class="who-zone-tag tone-${wCls.tone}">${escapeHtml(wCls.label)}</div>`
+                    : '—'
+                }</td>
+                <td class="num">${
+                  g.heightCm != null
+                    ? `<strong>${g.heightCm.toFixed(1)} cm</strong><div class="who-zone-tag tone-${lCls.tone}">${escapeHtml(lCls.label)}</div>`
+                    : '—'
+                }</td>
+                <td class="num">${g.headCm != null ? `${g.headCm.toFixed(1)} cm` : '—'}</td>
+              </tr>`;
+          })
+          .join('');
+        tableWrap.innerHTML = `
+          <div class="summary-table-wrap" style="margin-bottom:12px;">
+            <table class="summary-table">
+              <thead>
+                <tr>
+                  <th>Fecha / Edad</th>
+                  <th>Peso (OMS)</th>
+                  <th>Longitud (OMS)</th>
+                  <th>Cabeza</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        `;
+      }
+    }
+  }
+
+  function estimateVaccineDateStr(birthDateStr, targetMonths) {
+    if (!birthDateStr || !targetMonths || targetMonths <= 0) return '';
+    const [y, m, d] = String(birthDateStr).split('-').map(Number);
+    if (!y || !m || !d) return '';
+    const dt = new Date(y, m - 1 + Number(targetMonths), d);
+    return dt.toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  function renderVaccinesBoard() {
+    const board = $('vaccines-board');
+    if (!board || !state.data) return;
+    const all = state.data.vaccines || [];
+    const birthDate = state.data.settings?.babyBirthDate || '2026-12-22';
+
+    const requiredList = all.filter((v) => !v.optionalPremature || v.applied);
+    const appliedList = all.filter((v) => v.applied);
+    const pendingList = all.filter((v) => !v.applied);
+
+    const pct = requiredList.length > 0 ? Math.round((appliedList.length / requiredList.length) * 100) : 0;
+    if ($('vaccines-progress-meta')) {
+      $('vaccines-progress-meta').textContent = `${appliedList.length} aplicadas · ${pendingList.length} faltantes (${pct}%)`;
+    }
+    if ($('vaccines-progress-fill')) {
+      $('vaccines-progress-fill').style.width = `${pct}%`;
+    }
+
+    const filterWrap = $('vaccines-filter-chips');
+    if (filterWrap) {
+      const bAll = filterWrap.querySelector('[data-vac-filter="all"]');
+      const bApp = filterWrap.querySelector('[data-vac-filter="applied"]');
+      const bPen = filterWrap.querySelector('[data-vac-filter="pending"]');
+      if (bAll) bAll.textContent = `Todas (${all.length})`;
+      if (bApp) bApp.textContent = `Aplicadas ✓ (${appliedList.length})`;
+      if (bPen) bPen.textContent = `Faltantes (${pendingList.length})`;
+      filterWrap.querySelectorAll('[data-vac-filter]').forEach((b) => {
+        b.classList.toggle('selected', b.dataset.vacFilter === state.vaccineFilter);
+      });
+    }
+
+    if (all.length === 0) {
+      board.innerHTML = `<div class="empty-state">Sin vacunas registradas aún.</div>`;
+      return;
+    }
+
+    const renderVacCard = (v) => {
+      const estDate = v.targetMonths > 0 ? estimateVaccineDateStr(birthDate, v.targetMonths) : '';
+      const appliedDateTxt = v.appliedDate
+        ? new Date(`${v.appliedDate}T12:00:00`).toLocaleDateString('es-CL', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          })
+        : '';
+      return `
+        <button type="button" class="vaccine-row ${v.applied ? 'is-applied' : 'is-pending'}" data-vaccine-id="${v.id}">
+          <span class="vaccine-status-icon" aria-hidden="true">${v.applied ? '✓' : '💉'}</span>
+          <span class="vaccine-copy">
+            <span class="vaccine-head">
+              <strong>${escapeHtml(v.name)}</strong>
+              <span class="vaccine-dose-pill">${escapeHtml(v.doseLabel)} · ${escapeHtml(v.ageLabel)}</span>
+            </span>
+            ${v.protects ? `<span class="vaccine-protects">${escapeHtml(v.protects)}</span>` : ''}
+            <span class="vaccine-meta num">
+              ${
+                v.applied
+                  ? `✅ Aplicada el <strong>${escapeHtml(appliedDateTxt || 'Registrada')}</strong>${
+                      v.lotNumber ? ` · Lote: <strong>${escapeHtml(v.lotNumber)}</strong>` : ''
+                    }${v.note ? ` · ${escapeHtml(v.note)}` : ''}`
+                  : `⏳ Pendiente${estDate ? ` · Fecha aprox.: <strong>${escapeHtml(estDate)}</strong>` : ' · Recién nacido'}${
+                      v.optionalPremature ? ' · Solo prematuros' : ''
+                    }`
+              }
+            </span>
+          </span>
+        </button>
+      `;
+    };
+
+    const blocks = [];
+
+    // 1. Vacunas aplicadas (con fecha y lote)
+    if ((state.vaccineFilter === 'all' || state.vaccineFilter === 'applied') && appliedList.length > 0) {
+      const sortedApplied = appliedList
+        .slice()
+        .sort((a, b) => String(b.appliedDate || '').localeCompare(String(a.appliedDate || '')));
+      blocks.push(`
+        <div class="vac-section-block">
+          <div class="vac-section-head">
+            <span class="status-tag done">✅ Aplicadas (${appliedList.length})</span>
+            <span class="card-meta">Toca para editar fecha o lote</span>
+          </div>
+          <div class="vac-list">${sortedApplied.map(renderVacCard).join('')}</div>
+        </div>
+      `);
+    } else if (state.vaccineFilter === 'applied' && appliedList.length === 0) {
+      blocks.push(`<div class="empty-state">Aún no hay vacunas marcadas como aplicadas.</div>`);
+    }
+
+    // 2. Vacunas faltantes agrupadas por etapa / edad
+    if (state.vaccineFilter === 'all' || state.vaccineFilter === 'pending') {
+      if (pendingList.length === 0) {
+        blocks.push(`<div class="empty-state"><strong>¡Calendario completo!</strong>No quedan vacunas pendientes.</div>`);
+      } else {
+        const groups = new Map();
+        for (const v of pendingList) {
+          const gKey = v.targetMonths >= 72 ? 'escolar' : String(v.targetMonths);
+          if (!groups.has(gKey)) {
+            const title =
+              v.targetMonths === 0
+                ? 'Recién nacido (RN)'
+                : v.targetMonths >= 72
+                ? 'Etapa escolar (1° a 8° Básico)'
+                : `${v.targetMonths} meses`;
+            const est = v.targetMonths > 0 && v.targetMonths < 72 ? estimateVaccineDateStr(birthDate, v.targetMonths) : '';
+            groups.set(gKey, { title, est, items: [] });
+          }
+          groups.get(gKey).items.push(v);
+        }
+
+        const pendingHtml = Array.from(groups.values())
+          .map(
+            (g) => `
+            <div class="vac-age-group">
+              <div class="vac-age-head">
+                <strong>${escapeHtml(g.title)}</strong>
+                ${g.est ? `<span class="vac-est-pill num">~ ${escapeHtml(g.est)}</span>` : '<span class="card-meta">Etapa actual</span>'}
+              </div>
+              <div class="vac-list">${g.items.map(renderVacCard).join('')}</div>
+            </div>`
+          )
+          .join('');
+
+        blocks.push(`
+          <div class="vac-section-block">
+            <div class="vac-section-head">
+              <span class="ev-badge ev-badge-control">⏳ Faltantes (${pendingList.length})</span>
+              <span class="card-meta">Toca cuando se vacune</span>
+            </div>
+            ${pendingHtml}
+          </div>
+        `);
+      }
+    }
+
+    board.innerHTML = blocks.join('');
+  }
+
   function renderPlanHealthView() {
     if (!state.data) return;
 
-    // 1. Crecimiento
+    // 1. Crecimiento + 2 Gráficas Oficiales OMS/MINSAL
     const growth = state.data.growth || [];
+    requestAnimationFrame(() => renderGrowthWhoCharts());
     const kpiEl = $('growth-kpi-strip');
     const listEl = $('growth-history-list');
     const latestMeta = $('growth-latest-meta');
@@ -3617,6 +3890,94 @@
           )}</textarea>
         </div>
       `;
+    } else if (kind === 'vaccine-edit') {
+      const vac = (state.data?.vaccines || []).find((v) => v.id === options.vaccineId);
+      if (!vac) return;
+      state.modalContext.vaccineId = vac.id;
+      state.modalContext.vacApplied = Boolean(vac.applied);
+      const isCustom = !vac.key;
+      titleEl.textContent = `💉 ${vac.name} (${vac.doseLabel})`;
+      bodyEl.innerHTML = `
+        <p style="margin:0 0 12px; font-size:0.83rem; color:var(--text-secondary);">
+          <strong>${escapeHtml(vac.ageLabel)}</strong>${vac.protects ? ` · Protege: ${escapeHtml(vac.protects)}` : ''}
+        </p>
+        <div class="field">
+          <label>Estado de la vacuna</label>
+          <div class="chip-group" id="modal-vac-state-chips">
+            <button type="button" class="chip ${vac.applied ? 'selected' : ''}" data-vac-applied="yes">✓ Aplicada</button>
+            <button type="button" class="chip ${!vac.applied ? 'selected' : ''}" data-vac-applied="no">Pendiente</button>
+          </div>
+        </div>
+        <div id="modal-vac-applied-fields" class="${vac.applied ? '' : 'hidden'}">
+          <div class="field-row">
+            <div class="field">
+              <label for="modal-vac-date">Fecha de vacunación</label>
+              <input id="modal-vac-date" class="input num" type="date" value="${vac.appliedDate || getDateKey(new Date())}" />
+            </div>
+            <div class="field">
+              <label for="modal-vac-lot">N° de Lote</label>
+              <input id="modal-vac-lot" class="input" type="text" value="${escapeHtml(vac.lotNumber || '')}" placeholder="Ej. AHBVD238AD" />
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label for="modal-vac-note">CESFAM / Nota o reacción (opcional)</label>
+          <input id="modal-vac-note" class="input" type="text" value="${escapeHtml(vac.note || '')}" placeholder="Ej. CESFAM, sin fiebre" />
+        </div>
+        ${
+          isCustom
+            ? `<div style="margin-top:8px;">
+                 <button type="button" class="btn btn-danger-soft btn-xs" data-delete-custom-vaccine="${vac.id}">Eliminar vacuna extra</button>
+               </div>`
+            : ''
+        }
+      `;
+    } else if (kind === 'vaccine-add') {
+      state.modalContext.vacApplied = true;
+      titleEl.textContent = '💉 Agregar vacuna (Influenza u otra)';
+      bodyEl.innerHTML = `
+        <div class="field">
+          <label for="modal-vac-name">Nombre de la vacuna</label>
+          <input id="modal-vac-name" class="input" type="text" placeholder="Ej. INFLUENZA, ROTAVIRUS..." required />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="modal-vac-dose">Dosis</label>
+            <input id="modal-vac-dose" class="input" type="text" value="1ª dosis" placeholder="1ª dosis, 2ª dosis..." required />
+          </div>
+          <div class="field">
+            <label for="modal-vac-age-m">Edad (meses)</label>
+            <input id="modal-vac-age-m" class="input num" type="number" min="0" max="180" value="6" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="modal-vac-protects">Protege contra (opcional)</label>
+          <input id="modal-vac-protects" class="input" type="text" placeholder="Ej. Influenza estacional" />
+        </div>
+        <div class="field">
+          <label>Estado</label>
+          <div class="chip-group" id="modal-vac-state-chips">
+            <button type="button" class="chip selected" data-vac-applied="yes">✓ Ya aplicada</button>
+            <button type="button" class="chip" data-vac-applied="no">Pendiente</button>
+          </div>
+        </div>
+        <div id="modal-vac-applied-fields">
+          <div class="field-row">
+            <div class="field">
+              <label for="modal-vac-date">Fecha aplicada</label>
+              <input id="modal-vac-date" class="input num" type="date" value="${getDateKey(new Date())}" />
+            </div>
+            <div class="field">
+              <label for="modal-vac-lot">N° de Lote</label>
+              <input id="modal-vac-lot" class="input" type="text" placeholder="Ej. LOTE1234" />
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label for="modal-vac-note">Nota opcional</label>
+          <input id="modal-vac-note" class="input" type="text" placeholder="Ej. Campaña invierno" />
+        </div>
+      `;
     } else if (kind === 'tooth') {
       const tooth = (state.data?.teeth || []).find((t) => t.id === options.toothId);
       if (!tooth) return;
@@ -3781,6 +4142,51 @@
         closeLogModal();
         await refreshFromCloud(true);
         showToast(ctx.supplyId ? 'Insumo actualizado' : 'Insumo agregado');
+        return;
+      }
+
+      if (ctx.kind === 'vaccine-edit') {
+        const applied = Boolean(ctx.vacApplied);
+        const appliedDate = applied ? $('modal-vac-date')?.value || getDateKey(new Date()) : null;
+        const lotNumber = $('modal-vac-lot')?.value?.trim() || '';
+        const vNote = $('modal-vac-note')?.value?.trim() || '';
+        await updateVaccine(ctx.vaccineId, {
+          applied,
+          appliedDate,
+          lotNumber,
+          note: vNote,
+          caregiverName: state.user.name,
+        });
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast(applied ? '💉 Vacuna registrada como aplicada' : 'Vacuna marcada como pendiente');
+        return;
+      }
+
+      if (ctx.kind === 'vaccine-add') {
+        const name = ($('modal-vac-name')?.value || '').trim();
+        if (!name) {
+          showToast('Escribe el nombre de la vacuna');
+          return;
+        }
+        const applied = Boolean(ctx.vacApplied);
+        const targetMonths = Math.max(0, Math.round(Number($('modal-vac-age-m')?.value || 0)));
+        const ageLabel = targetMonths === 0 ? 'RN' : `${targetMonths} meses`;
+        await insertVaccine({
+          name,
+          protects: ($('modal-vac-protects')?.value || '').trim(),
+          doseLabel: ($('modal-vac-dose')?.value || '1ª dosis').trim(),
+          ageLabel,
+          targetMonths,
+          applied,
+          appliedDate: applied ? $('modal-vac-date')?.value || getDateKey(new Date()) : null,
+          lotNumber: ($('modal-vac-lot')?.value || '').trim(),
+          note: ($('modal-vac-note')?.value || '').trim(),
+          caregiverName: state.user.name,
+        });
+        closeLogModal();
+        await refreshFromCloud(true);
+        showToast('💉 Vacuna agregada al calendario');
         return;
       }
 
@@ -5400,9 +5806,31 @@
       renderWhiteNoiseState();
     });
 
-    // Botones rápidos de Salud y Crecimiento dentro de Control Elian
+    // Botones rápidos de Salud, Crecimiento, Curvas OMS y Vacunas dentro de Control Elian
     $('btn-add-growth')?.addEventListener('click', () => openLogModal('growth'));
     $('btn-add-health-log')?.addEventListener('click', () => openLogModal('health'));
+    $('btn-add-vaccine')?.addEventListener('click', () => openLogModal('vaccine-add'));
+
+    $('who-zoom-chips')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-who-zoom]');
+      if (!chip) return;
+      state.whoZoomMonths = Number(chip.dataset.whoZoom) === 24 ? 24 : 6;
+      renderGrowthWhoCharts();
+    });
+
+    $('who-sex-chips')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-who-sex]');
+      if (!chip) return;
+      state.whoSex = chip.dataset.whoSex === 'girl' ? 'girl' : 'boy';
+      renderGrowthWhoCharts();
+    });
+
+    $('vaccines-filter-chips')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-vac-filter]');
+      if (!chip) return;
+      state.vaccineFilter = chip.dataset.vacFilter || 'all';
+      renderVaccinesBoard();
+    });
 
     // Perfil del bebé (fecha de nacimiento)
     $('baby-profile-form')?.addEventListener('submit', async (e) => {
@@ -5488,6 +5916,7 @@
       saveTheme(next);
       applyTheme(next);
       if (state.activeTab === 'history' && state.historyView === 'analytics') renderAnalyticsDashboard();
+      if (state.activeTab === 'control' && state.controlView === 'metrics') renderGrowthWhoCharts();
     });
 
     // Controles de Gráficas en Bitácora
@@ -5507,9 +5936,14 @@
 
     let resizeTimer = null;
     window.addEventListener('resize', () => {
-      if (state.activeTab !== 'history' || state.historyView !== 'analytics') return;
       if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => renderAnalyticsDashboard(), 150);
+      resizeTimer = setTimeout(() => {
+        if (state.activeTab === 'history' && state.historyView === 'analytics') {
+          renderAnalyticsDashboard();
+        } else if (state.activeTab === 'control' && state.controlView === 'metrics') {
+          renderGrowthWhoCharts();
+        }
+      }, 150);
     });
 
     document.querySelectorAll('[data-quick]').forEach((btn) => {
@@ -5594,6 +6028,31 @@
         else list.push(sym);
         state.modalContext.healthSymptoms = list;
         symChip.classList.toggle('selected', idx < 0);
+        return;
+      }
+
+      const vacStateChip = e.target.closest('[data-vac-applied]');
+      if (vacStateChip) {
+        const isYes = vacStateChip.dataset.vacApplied === 'yes';
+        state.modalContext.vacApplied = isYes;
+        $('modal-vac-state-chips')
+          ?.querySelectorAll('.chip')
+          .forEach((c) => c.classList.toggle('selected', c === vacStateChip));
+        $('modal-vac-applied-fields')?.classList.toggle('hidden', !isYes);
+        return;
+      }
+
+      const delCustomVacBtn = e.target.closest('[data-delete-custom-vaccine]');
+      if (delCustomVacBtn) {
+        if (confirm('¿Eliminar esta vacuna extra del calendario?')) {
+          deleteVaccine(delCustomVacBtn.dataset.deleteCustomVaccine)
+            .then(() => {
+              closeLogModal();
+              return refreshFromCloud(true);
+            })
+            .then(() => showToast('Vacuna eliminada'))
+            .catch((err) => showToast(err.message));
+        }
         return;
       }
 
@@ -5921,6 +6380,12 @@
             showToast(err.message);
           }
         }
+        return;
+      }
+
+      const vacEl = e.target.closest('[data-vaccine-id]');
+      if (vacEl) {
+        openLogModal('vaccine-edit', { vaccineId: vacEl.dataset.vaccineId });
         return;
       }
 

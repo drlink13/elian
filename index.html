@@ -11,11 +11,11 @@
   <meta name="apple-mobile-web-app-title" content="Elian" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-  <link rel="manifest" href="./manifest.json?v=45f4eefb85f9bc75" />
+  <link rel="manifest" href="./manifest.json?v=20261231-1" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,800;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=45f4eefb85f9bc75" />
+  <link rel="stylesheet" href="./styles.css?v=20261231-1" />
 </head>
 <body>
   <!-- ====================================================================
@@ -433,13 +433,14 @@
         </div>
 
         <!-- Subnavegación de Control Elian -->
-        <div class="segment-bar cols-3" role="tablist" style="margin-bottom:14px;">
-          <button id="seg-ctrl-metrics" class="segment-btn active" type="button" data-control-view="metrics">Medidas y Temp</button>
+        <div class="segment-bar cols-4" role="tablist" style="margin-bottom:14px;">
+          <button id="seg-ctrl-metrics" class="segment-btn active" type="button" data-control-view="metrics">Medidas</button>
+          <button id="seg-ctrl-vaccines" class="segment-btn" type="button" data-control-view="vaccines">Vacunas</button>
           <button id="seg-ctrl-checkups" class="segment-btn" type="button" data-control-view="checkups">Controles</button>
           <button id="seg-ctrl-dev" class="segment-btn" type="button" data-control-view="dev">Desarrollo</button>
         </div>
 
-        <!-- Subvista 2A: Peso, Estatura, Circunferencia (con referencia OMS) y Temperatura -->
+        <!-- Subvista 2A: Peso, Estatura, Curvas Oficiales OMS/MINSAL y Temperatura -->
         <div id="control-metrics-view">
           <div class="card">
             <div class="card-head">
@@ -451,6 +452,48 @@
             </div>
             <div id="growth-who-banner" class="who-ref-banner"></div>
             <div id="growth-kpi-strip" class="growth-kpi-grid"></div>
+
+            <!-- Controles de las 2 curvas OMS / Cuaderno MINSAL -->
+            <div class="who-charts-toolbar">
+              <div class="chip-group" id="who-zoom-chips">
+                <button type="button" class="chip chip-sm selected" data-who-zoom="6">0–6 meses (Zoom)</button>
+                <button type="button" class="chip chip-sm" data-who-zoom="24">0–2 años (Cuaderno)</button>
+              </div>
+              <div class="chip-group" id="who-sex-chips">
+                <button type="button" class="chip chip-sm selected" data-who-sex="boy">Niño</button>
+                <button type="button" class="chip chip-sm" data-who-sex="girl">Niña</button>
+              </div>
+            </div>
+
+            <!-- Gráfico 1: Peso por edad (0 a 2 años) -->
+            <div class="who-chart-card">
+              <div class="who-chart-head">
+                <div>
+                  <h3>Gráfico 1: Peso por edad (kg)</h3>
+                  <span id="who-weight-status" class="card-meta">Mediana y desviación estándar (OMS)</span>
+                </div>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="chart-who-weight" height="252"></canvas>
+              </div>
+            </div>
+
+            <!-- Gráfico 2: Longitud por edad (0 a 2 años) -->
+            <div class="who-chart-card">
+              <div class="who-chart-head">
+                <div>
+                  <h3>Gráfico 2: Longitud por edad (cm)</h3>
+                  <span id="who-length-status" class="card-meta">Mediana y desviación estándar (OMS)</span>
+                </div>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="chart-who-length" height="252"></canvas>
+              </div>
+            </div>
+
+            <!-- Tabla resumen sincronizada con fechas y registros ingresados -->
+            <div id="growth-records-table-wrap" class="growth-table-wrap"></div>
+
             <div id="growth-history-list" class="growth-list"></div>
           </div>
 
@@ -463,6 +506,33 @@
               <button id="btn-add-health-log" class="btn btn-secondary btn-xs" type="button">+ Registrar</button>
             </div>
             <div id="health-recent-list" class="timeline"></div>
+          </div>
+        </div>
+
+        <!-- Subvista 2D: Calendario de Vacunación MINSAL 2026–2027 (Aplicadas con fecha/lote y Faltantes) -->
+        <div id="control-vaccines-view" class="hidden">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>💉 Vacunas (Calendario 2026–2027)</h2>
+                <span id="vaccines-progress-meta" class="card-meta">Cargando calendario...</span>
+              </div>
+              <button id="btn-add-vaccine" class="btn btn-primary btn-xs" type="button">+ Agregar</button>
+            </div>
+
+            <div class="progress-wrap" style="margin-top:0; margin-bottom:12px;">
+              <div class="progress-track">
+                <div id="vaccines-progress-fill" class="progress-fill" style="width:0%"></div>
+              </div>
+            </div>
+
+            <div class="chip-group" id="vaccines-filter-chips" style="margin-bottom:14px;">
+              <button type="button" class="chip chip-sm selected" data-vac-filter="all">Todas</button>
+              <button type="button" class="chip chip-sm" data-vac-filter="applied">Aplicadas ✓</button>
+              <button type="button" class="chip chip-sm" data-vac-filter="pending">Faltantes</button>
+            </div>
+
+            <div id="vaccines-board" class="vaccines-board"></div>
           </div>
         </div>
 
@@ -1179,15 +1249,15 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script defer src="./js/schedule.js?v=45f4eefb85f9bc75"></script>
-  <script defer src="./js/notifications.js?v=45f4eefb85f9bc75"></script>
-  <script defer src="./js/inventory.js?v=45f4eefb85f9bc75"></script>
-  <script defer src="./js/outbox.js?v=45f4eefb85f9bc75"></script>
-  <script defer src="./js/dashboard.js?v=45f4eefb85f9bc75"></script>
-  <script defer src="./js/storage.js?v=45f4eefb85f9bc75"></script>
-  <script defer src="./js/charts.js?v=45f4eefb85f9bc75"></script>
-  <script defer src="./js/baby3d.js?v=45f4eefb85f9bc75"></script>
-  <script defer src="./js/whitenoise.js?v=45f4eefb85f9bc75"></script>
-  <script defer src="./js/app.js?v=45f4eefb85f9bc75"></script>
+  <script defer src="./js/schedule.js?v=20261231-1"></script>
+  <script defer src="./js/notifications.js?v=20261231-1"></script>
+  <script defer src="./js/inventory.js?v=20261231-1"></script>
+  <script defer src="./js/outbox.js?v=20261231-1"></script>
+  <script defer src="./js/dashboard.js?v=20261231-1"></script>
+  <script defer src="./js/storage.js?v=20261231-1"></script>
+  <script defer src="./js/charts.js?v=20261231-1"></script>
+  <script defer src="./js/baby3d.js?v=20261231-1"></script>
+  <script defer src="./js/whitenoise.js?v=20261231-1"></script>
+  <script defer src="./js/app.js?v=20261231-1"></script>
 </body>
 </html>

@@ -4305,6 +4305,215 @@ button {
   border: 1px solid var(--border-hairline);
 }
 
+/* ==========================================================================
+   Control Elian: 2 Curvas Oficiales OMS/MINSAL (Peso + Longitud) & Vacunas
+   ========================================================================== */
+.segment-bar.cols-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.segment-bar.cols-4 .segment-btn {
+  font-size: 0.76rem;
+  padding: 0 4px;
+}
+
+.who-charts-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0 10px;
+}
+
+.who-chart-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: 18px;
+  padding: 12px 10px 10px;
+  margin-bottom: 12px;
+}
+
+.who-chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 0 4px;
+}
+
+.who-chart-head h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.who-zone-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.who-zone-tag.tone-normal { color: var(--success); }
+.who-zone-tag.tone-mild { color: var(--warning); }
+.who-zone-tag.tone-high,
+.who-zone-tag.tone-low { color: var(--danger); }
+
+.growth-table-wrap {
+  margin: 4px 0 8px;
+}
+
+.vaccines-board {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vac-section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vac-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vac-age-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 6px;
+}
+
+.vac-age-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.vac-age-head strong {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.vac-est-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.vac-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vaccine-row {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.15s ease;
+}
+
+.vaccine-row:active {
+  transform: scale(0.985);
+}
+
+.vaccine-row.is-applied {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  border-left: 4px solid var(--success);
+}
+
+.vaccine-row.is-pending {
+  border-left: 4px solid var(--ev-control);
+}
+
+.vaccine-status-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.86rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.vaccine-row.is-applied .vaccine-status-icon {
+  background: var(--success);
+  border-color: var(--success);
+  color: #ffffff;
+}
+
+.vaccine-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vaccine-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.vaccine-head strong {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.vaccine-dose-pill {
+  font-size: 0.69rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-hairline);
+}
+
+.vaccine-protects {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.vaccine-meta {
+  font-size: 0.76rem;
+  color: var(--text-primary);
+  margin-top: 2px;
+}
+
 /* Resumen diario y selector de etapas */
 .day-summary, #pending-sync {
   border: 1px solid var(--border-hairline);

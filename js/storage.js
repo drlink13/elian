@@ -215,6 +215,7 @@
       checkupsRes,
       photoCommentsRes,
       teethRes,
+      vaccinesRes,
     ] = await Promise.all([
       sb.from('care_logs').select('*').order('occurred_at', { ascending: false }).limit(500),
       sb.from('daily_routines').select('*'),
@@ -234,6 +235,7 @@
       sb.from('baby_checkups').select('*').order('target_days', { ascending: true }),
       sb.from('photo_comments').select('*').order('created_at', { ascending: true }).limit(500),
       sb.from('baby_teeth').select('*').order('arch', { ascending: false }).order('position_index', { ascending: true }),
+      sb.from('baby_vaccines').select('*').order('target_months', { ascending: true }).order('sort_order', { ascending: true }),
     ]);
 
     if (logsRes.error) throw new Error(logsRes.error.message);
@@ -248,6 +250,7 @@
     if (checkupsRes.error) throw new Error(checkupsRes.error.message);
     if (photoCommentsRes.error) throw new Error(photoCommentsRes.error.message);
     if (teethRes.error) throw new Error(teethRes.error.message);
+    if (vaccinesRes.error) throw new Error(vaccinesRes.error.message);
 
     const dailyRoutine = {};
     for (const r of routinesRes.data || []) {
@@ -410,6 +413,23 @@
       caregiver: t.caregiver_name || '',
     }));
 
+    const vaccines = (vaccinesRes.data || []).map((v) => ({
+      id: v.id,
+      key: v.vaccine_key || '',
+      name: v.vaccine_name,
+      protects: v.protects || '',
+      doseLabel: v.dose_label || '1ª dosis',
+      ageLabel: v.age_label || '',
+      targetMonths: Number(v.target_months || 0),
+      sortOrder: Number(v.sort_order || 100),
+      optionalPremature: Boolean(v.optional_premature),
+      applied: Boolean(v.applied),
+      appliedDate: v.applied_date || null,
+      lotNumber: v.lot_number || '',
+      note: v.note || '',
+      caregiver: v.caregiver_name || '',
+    }));
+
     const st = settingsRes.data || {};
     const rawSupplies = st.supplies && typeof st.supplies === 'object' ? st.supplies : {};
     // Estructura v2: listas separadas por marca/talla y sin datos imaginarios por defecto
@@ -465,6 +485,7 @@
       milestones,
       checkups,
       teeth,
+      vaccines,
       settings: {
         feedReminderEnabled: st.feed_reminder_enabled !== undefined ? Boolean(st.feed_reminder_enabled) : true,
         feedReminderLabel: st.feed_reminder_label || 'tomar leche',
@@ -758,6 +779,35 @@
               eruptedAt: t.erupted_at || null,
               note: t.note || '',
               caregiver: t.caregiver_name || '',
+            }));
+          })
+      );
+    }
+
+    if (set.has('baby_vaccines')) {
+      tasks.push(
+        sb
+          .from('baby_vaccines')
+          .select('*')
+          .order('target_months', { ascending: true })
+          .order('sort_order', { ascending: true })
+          .then((vacRes) => {
+            if (vacRes.error) throw new Error(vacRes.error.message);
+            next.vaccines = (vacRes.data || []).map((v) => ({
+              id: v.id,
+              key: v.vaccine_key || '',
+              name: v.vaccine_name,
+              protects: v.protects || '',
+              doseLabel: v.dose_label || '1ª dosis',
+              ageLabel: v.age_label || '',
+              targetMonths: Number(v.target_months || 0),
+              sortOrder: Number(v.sort_order || 100),
+              optionalPremature: Boolean(v.optional_premature),
+              applied: Boolean(v.applied),
+              appliedDate: v.applied_date || null,
+              lotNumber: v.lot_number || '',
+              note: v.note || '',
+              caregiver: v.caregiver_name || '',
             }));
           })
       );
@@ -1233,6 +1283,47 @@
     if (error) throw new Error(error.message);
   }
 
+  async function updateVaccine(id, { applied, appliedDate, lotNumber, note, caregiverName }) {
+    const sb = getClient();
+    const dbPatch = {
+      applied: Boolean(applied),
+      applied_date: applied ? appliedDate || new Date().toISOString().slice(0, 10) : null,
+      lot_number: String(lotNumber || '').trim(),
+      caregiver_name: applied ? caregiverName || '' : '',
+      updated_at: new Date().toISOString(),
+    };
+    if (note !== undefined) dbPatch.note = String(note || '').trim();
+    const { error } = await sb.from('baby_vaccines').update(dbPatch).eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+
+  async function insertVaccine({ name, protects, doseLabel, ageLabel, targetMonths, applied, appliedDate, lotNumber, note, caregiverName }) {
+    const sb = getClient();
+    const row = {
+      vaccine_name: String(name || '').trim().toUpperCase(),
+      protects: String(protects || '').trim(),
+      dose_label: String(doseLabel || '1ª dosis').trim(),
+      age_label: String(ageLabel || 'Extra').trim(),
+      target_months: Math.max(0, Math.round(Number(targetMonths || 0))),
+      sort_order: 250,
+      optional_premature: false,
+      applied: Boolean(applied),
+      applied_date: applied ? appliedDate || new Date().toISOString().slice(0, 10) : null,
+      lot_number: String(lotNumber || '').trim(),
+      note: String(note || '').trim(),
+      caregiver_name: applied ? caregiverName || '' : '',
+      updated_at: new Date().toISOString(),
+    };
+    const { error } = await sb.from('baby_vaccines').insert(row);
+    if (error) throw new Error(error.message);
+  }
+
+  async function deleteVaccine(id) {
+    const sb = getClient();
+    const { error } = await sb.from('baby_vaccines').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+
   // ==========================================================================
   // Web Push real (iPhone PWA + Android + Desktop en segundo plano)
   // ==========================================================================
@@ -1317,6 +1408,7 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_checkups' }, triggerFor('baby_checkups'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'photo_comments' }, triggerFor('photo_comments'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_teeth' }, triggerFor('baby_teeth'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'baby_vaccines' }, triggerFor('baby_vaccines'))
       .subscribe();
 
     return () => {
@@ -1956,6 +2048,9 @@
     insertPhotoComment,
     deletePhotoComment,
     updateTooth,
+    updateVaccine,
+    insertVaccine,
+    deleteVaccine,
     getPushStatus,
     subscribeDevicePush,
     unsubscribeDevicePush,
